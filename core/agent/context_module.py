@@ -1,0 +1,112 @@
+from typing import Literal
+from openai.types.chat import ChatCompletionMessageParam, ChatCompletionSystemMessageParam
+
+from core.utils import logger, message
+from core.schemas.memory import Fact
+from core.schemas.config import UserConfig, YiQiConfig
+from core.configs.prompts.context import build_context_system_prompt
+from core.memory import ShortTermMemory, LongTermMemory
+from core.agent.task_scheduler import TaskGroupName, TaskScheduler, TaskWaitPolicy
+
+
+class ContextModule:
+    def __init__(
+        self,
+        short_term_memory: ShortTermMemory,
+        long_term_memory: LongTermMemory,
+        user_config: UserConfig,
+        yiqi_config: YiQiConfig,
+        task_scheduler: TaskScheduler,
+    ):
+        self._short_term_memory = short_term_memory
+        self._long_term_memory = long_term_memory
+        self._user_config = user_config
+        self._yiqi_config = yiqi_config
+        self._task_scheduler = task_scheduler
+
+        logger.info("Context module loaded")
+
+    def add_message(self, role: Literal["user", "assistant", "tool"], content: str):
+        """
+        向上下文添加消息
+
+        【耗时任务】role为assistant时，触发尝试压缩上下文耗时任务。
+
+        Args:
+            role (Literal["user", "assistant", "tool"]): 消息发送者的角色，可选值为 "user"（用户）、"assistant"（助手）或 "tool"（工具）。
+            content (str): 消息的具体内容。
+        """
+        return self._task_scheduler.submit(
+            group_name=TaskGroupName.CHAT,
+            task_name="context_module.short_term_memory.add",
+            task_fn=self._short_term_memory.add,
+            role=role,
+            content=content,
+            wait_policy=TaskWaitPolicy.IMMEDIATE,  # 短期记忆默认阻塞，等待添加和压缩完毕
+        )
+
+    def get_context(self, user_input: str) -> list[ChatCompletionMessageParam]:
+        """
+        获取修饰后的上下文消息。
+
+        【耗时任务】
+        1. 从当前短期记忆中提取结构化事实与召回关键词
+        2. 根据提取出的事实异步沉淀长期记忆
+        3. 根据召回关键词同步检索长期记忆
+
+        Args:
+            user_input (str): 用户当前的输入内容。
+
+        Returns:
+            list[ChatCompletionMessageParam]: 组装好的系统提示词消息。
+        """
+        # 获取当前可见的短期记忆和最近一次压缩结果，供后续提取与组装 system prompt 使用。
+        context_messages, last_compacted_context_text = self._short_term_memory.get_context()
+        recent_conversation_text: str = message.render(
+            messages=context_messages,
+            user_config=self._user_config,
+            trace=True,
+        )
+
+        # 先统一提取本轮事实与召回关键词，后续的 add / recall 共用这份结果。
+        facts, entity_keywords, fact_keywords = self._task_scheduler.submit(
+            group_name=TaskGroupName.CHAT,
+            task_name="context_module.long_term_memory.extract_facts",
+            task_fn=self._long_term_memory.extract_facts,
+            conversation_text=recent_conversation_text,
+            user_input=user_input,
+            wait_policy=TaskWaitPolicy.IMMEDIATE,
+        ).result()
+
+        # 长期记忆沉淀不阻塞当前回复，只在当前对话任务结束前完成即可。
+        self._task_scheduler.submit(
+            group_name=TaskGroupName.CHAT,
+            task_name="context_module.long_term_memory.add",
+            task_fn=self._long_term_memory.add,
+            facts=facts,
+            wait_policy=TaskWaitPolicy.BEFORE_GROUP_COMPLETE,
+        )
+
+        # 长期记忆召回会直接影响本轮上下文构造，因此这里同步等待结果。
+        recalled_facts: list[Fact] = self._task_scheduler.submit(
+            group_name=TaskGroupName.CHAT,
+            task_name="context_module.long_term_memory.recall",
+            task_fn=self._long_term_memory.recall,
+            entity_keywords=entity_keywords,
+            fact_keywords=fact_keywords,
+            wait_policy=TaskWaitPolicy.IMMEDIATE,
+        ).result()
+        recalled_memory_text = "\n".join([f"- {fact}" for fact in recalled_facts]) if recalled_facts else ""
+
+        system_prompt = build_context_system_prompt(
+            agent_name=self._yiqi_config.agent_name,
+            user_name=self._user_config.user_name,
+            recent_conversation_text=recent_conversation_text,
+            last_compacted_context_text=last_compacted_context_text,
+            recalled_memory_text=recalled_memory_text,
+        )
+
+        assembled_context: list[ChatCompletionMessageParam] = [
+            ChatCompletionSystemMessageParam(role="system", content=system_prompt)
+        ]
+        return assembled_context

@@ -1,0 +1,14 @@
+
+.vscode/
+__pycache__/
+
+docker_services/
+tests/
+test.ipynb
+
+workspace/*
+!workspace/yiqi.example.json
+
+# Markdown files
+*.md
+!README.md

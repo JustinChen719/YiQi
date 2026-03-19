@@ -1,0 +1,69 @@
+import json
+from typing import Any
+from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
+
+from core.schemas.config import ModelItemConfig
+from core.model.base_message_model import BaseMessageModel
+from core.utils.logger import logger
+
+
+class ReasoningModel(BaseMessageModel):
+    def __init__(
+        self,
+        name: str,
+        base_url: str,
+        api_key: str,
+        timeout: int = 60,
+        retries: int = 3,
+    ):
+        super().__init__(
+            name=name,
+            base_url=base_url,
+            api_key=api_key,
+            enable_thinking=True,
+            timeout=timeout,
+            retries=retries,
+        )
+
+    @classmethod
+    def from_config(cls, config: ModelItemConfig) -> "ReasoningModel":
+        return ReasoningModel(
+            name=config.name,
+            base_url=config.base_url,
+            api_key=config.api_key,
+        )
+
+    def generate_json(
+        self,
+        messages: list[ChatCompletionMessageParam],
+    ) -> dict[str, Any]:
+        """
+        生成[非流式]JSON响应。
+
+        Args:
+            messages (list[ChatCompletionMessageParam]): 输入给模型的消息列表。
+
+        Returns:
+            dict[str, Any]: 解析后的JSON响应内容。
+        """
+        response: ChatCompletion = self._generate(
+            messages=messages,
+            stream=False,
+            response_format={"type": "json_object"},
+        )
+
+        content = response.choices[0].message.content
+        if not content:
+            raise ValueError(f"Empty JSON response content: {response}")
+        try:
+            json_content = json.loads(content)
+            if response.usage:
+                self._add_usage(
+                    input_tokens=response.usage.prompt_tokens,
+                    output_tokens=response.usage.completion_tokens,
+                )
+            else:
+                logger.warning(f"No usage info in response: {response}")
+            return json_content
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON response content: {content}") from e

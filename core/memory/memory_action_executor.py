@@ -1,0 +1,150 @@
+from qdrant_client.models import PointStruct
+
+from core.schemas.neo4j import EntityType
+from core.utils import logger
+from core.schemas.memory import Action, ActionType
+from core.memory.backends.qdrant import VectorStore
+from core.memory.backends.neo4j import GraphStore
+from core.model import EmbeddingModel
+
+
+class MemoryActionExecutor:
+    def __init__(
+        self,
+        vector_store: VectorStore,
+        graph_store: GraphStore,
+        embedding_model: EmbeddingModel,
+        fact_collection_name: str,
+        entity_collection_name: str,
+    ):
+        self._vector_store = vector_store
+        self._graph_store = graph_store
+        self._embedding_model = embedding_model
+        self.fact_collection_name = fact_collection_name
+        self.entity_collection_name = entity_collection_name
+
+    def execute(self, actions: list[Action]):
+        """
+        执行记忆更新操作
+        """
+        for action in actions:
+            try:
+                logger.debug(f"Do update memory action: {action}")
+                if action.type == ActionType.ADD:
+                    self._handle_add_action(action)
+                elif action.type == ActionType.UPDATE:
+                    self._handle_update_action(action)
+                elif action.type == ActionType.DELETE:
+                    self._handle_delete_action(action)
+                else:
+                    logger.warning(f"Unknown action type {action.type} for fact {action.fact}")
+            except Exception as e:
+                logger.error(f"Error updating memory action {action}: {e}")
+
+    def _handle_add_action(self, action: Action):
+        # 创建图节点、边
+        neo4j_result = self._graph_store.create_fact(
+            fact=action.fact,
+            fact_type=action.fact_type,
+            entity_a=action.entity_a,
+            entity_a_type=action.entity_a_type,
+            entity_b=action.entity_b,
+            entity_b_type=action.entity_b_type,
+        )
+        if not neo4j_result:
+            raise RuntimeError(f"Failed to create fact {action.fact}")
+
+        # 创建fact向量
+        fact_embedding = self._embedding_model.generate([action.fact])[0]
+        qdrant_result = self._vector_store.upsert_points(
+            collection_name=self.fact_collection_name,
+            points=[
+                PointStruct(
+                    id=neo4j_result.fact_id,
+                    vector=fact_embedding,
+                    payload={"fact": action.fact},
+                )
+            ],
+        )
+        if not qdrant_result:
+            raise RuntimeError(f"Failed to upsert fact {action.fact} to Qdrant")
+
+        # 创建entity向量
+        self._upsert_entity_vector(
+            entity_id=neo4j_result.entity_a_id,
+            entity_name=action.entity_a,
+            entity_type=action.entity_a_type,
+        )
+        self._upsert_entity_vector(
+            entity_id=neo4j_result.entity_b_id,
+            entity_name=action.entity_b,
+            entity_type=action.entity_b_type,
+        )
+
+    def _handle_update_action(self, action: Action):
+        # 更新图节点、边
+        if not action.fact_id:
+            raise ValueError(f"Fact ID is required for update action {action}")
+        self._graph_store.update_fact(
+            fact_id=action.fact_id,
+            fact=action.fact,
+            fact_type=action.fact_type,
+            entity_a=action.entity_a,
+            entity_a_type=action.entity_a_type,
+            entity_b=action.entity_b,
+            entity_b_type=action.entity_b_type,
+        )
+
+        # 更新向量
+        fact_embedding = self._embedding_model.generate([action.fact])[0]
+        qdrant_result = self._vector_store.upsert_points(
+            collection_name=self.fact_collection_name,
+            points=[
+                PointStruct(
+                    id=action.fact_id,
+                    vector=fact_embedding,
+                    payload={"fact": action.fact},
+                )
+            ],
+        )
+        if not qdrant_result:
+            raise RuntimeError(f"Failed to upsert fact {action.fact} to Qdrant")
+
+    def _handle_delete_action(self, action: Action):
+        # 删除图节点、边
+        if not action.fact_id:
+            raise ValueError(f"Fact ID is required for delete action {action}")
+        self._graph_store.delete_fact(
+            fact_id=action.fact_id,
+            fact_type=action.fact_type,
+            entity_a=action.entity_a,
+            entity_a_type=action.entity_a_type,
+            entity_b=action.entity_b,
+            entity_b_type=action.entity_b_type,
+        )
+
+        # 删除fact向量
+        qdrant_result = self._vector_store.delete_points(
+            collection_name=self.fact_collection_name,
+            points_selector=[action.fact_id],
+        )
+        if not qdrant_result:
+            raise RuntimeError(f"Failed to delete fact {action.fact} from Qdrant")
+
+    def _upsert_entity_vector(self, entity_id: str, entity_name: str, entity_type: EntityType):
+        entity_embedding = self._embedding_model.generate([entity_name])[0]
+        qdrant_result = self._vector_store.upsert_points(
+            collection_name=self.entity_collection_name,
+            points=[
+                PointStruct(
+                    id=entity_id,
+                    vector=entity_embedding,
+                    payload={
+                        "name": entity_name,
+                        "type": entity_type.value,
+                    },
+                )
+            ],
+        )
+        if not qdrant_result:
+            raise RuntimeError(f"Failed to upsert entity {entity_name} to Qdrant")

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YiQi Control UI</title>
+  <link rel="stylesheet" href="/static/control.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="hero">
+      <p class="kicker">YiQi Runtime Console</p>
+      <h1>Control UI</h1>
+      <p class="subtitle">控制区与聊天区分栏布局，便于运维和会话并行操作。</p>
+    </header>
+
+    <section class="card status-card">
+      <h2>Service Status</h2>
+      <dl class="status-grid">
+        <div>
+          <dt>Service</dt>
+          <dd id="serviceEndpoint">-</dd>
+        </div>
+        <div>
+          <dt>Last Status</dt>
+          <dd id="statusMessage">-</dd>
+        </div>
+        <div>
+          <dt>Updated At</dt>
+          <dd id="statusUpdatedAt">-</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="layout-workspace">
+      <div class="layout-control-column">
+        <section class="card command-card">
+          <h2>Commands</h2>
+          <div class="button-row">
+            <button type="button" data-command="status">status</button>
+            <button type="button" data-command="help">help</button>
+            <button type="button" data-command="reload">reload</button>
+            <button type="button" data-command="stop" class="danger">stop</button>
+          </div>
+
+          <form id="customCommandForm" class="custom-form">
+            <label for="customCommandInput">Custom Command</label>
+            <div class="custom-form-row">
+              <input id="customCommandInput" name="command" type="text" placeholder="例如：usage 或 /help" autocomplete="off" />
+              <button id="sendCustomCommandBtn" type="submit">Send</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card log-card">
+          <div class="log-header">
+            <h2>Operation Log</h2>
+            <button id="clearLogBtn" type="button" class="ghost">Clear</button>
+          </div>
+          <ul id="logList" class="log-list"></ul>
+        </section>
+      </div>
+
+      <aside class="layout-chat-column">
+        <section class="card chat-card">
+          <div class="chat-header">
+            <h2>Chat Console</h2>
+            <div id="wsStatusBadge" class="badge offline">offline</div>
+          </div>
+          <dl class="status-grid compact">
+            <div>
+              <dt>WebSocket</dt>
+              <dd id="wsEndpoint">-</dd>
+            </div>
+            <div>
+              <dt>Session ID</dt>
+              <dd id="wsSessionId">-</dd>
+            </div>
+          </dl>
+          <div class="button-row">
+            <button id="wsConnectBtn" type="button">connect</button>
+            <button id="wsDisconnectBtn" type="button" class="ghost">disconnect</button>
+          </div>
+          <ul id="chatList" class="chat-list"></ul>
+          <form id="chatForm" class="custom-form">
+            <label for="chatInput">Send Message</label>
+            <div class="custom-form-row">
+              <input id="chatInput" name="chat" type="text" placeholder="输入消息，走 /ws/chat" autocomplete="off" />
+              <button id="chatSendBtn" type="submit">Send</button>
+            </div>
+          </form>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

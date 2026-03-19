@@ -1,0 +1,52 @@
+{
+    "infra": {
+        "qdrant": {
+            "host": "localhost",
+            "port": 6333,
+            "vector_size": 1536
+        },
+        "neo4j": {
+            "uri": "bolt://localhost:7687",
+            "user": "neo4j",
+            "password": "your_neo4j_password"
+        }
+    },
+    "models": {
+        "chat_model": {
+            "name": "deepseek-chat",
+            "base_url": "https://api.deepseek.com/v1",
+            "api_key": "sk-..."
+        },
+        "reasoning_model": {
+            "name": "deepseek-reasoner",
+            "base_url": "https://api.deepseek.com/v1",
+            "api_key": "sk-..."
+        },
+        "embedding_model": {
+            "name": "text-embedding-3-small",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "sk-...",
+            "embedding_vector_size": 1536
+        },
+        "reranker_model": {
+            "name": "jina-reranker-v2-base-multilingual",
+            "base_url": "https://api.jina.ai/v1",
+            "api_key": "jina_...",
+            "reranker_top_n": 5
+        }
+    },
+    "yiqi": {
+        "agent_name": "your_agent_name",
+        "agent_id": "agent_md5",
+        "create_time": 0
+    },
+    "user": {
+        "user_name": "your_user_name",
+        "user_id": "user_md5"
+    },
+    "runtime": {
+        "timezone": "Asia/Shanghai"
+    },
+    "create_time": 0,
+    "update_time": 0
+}
