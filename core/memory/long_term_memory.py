@@ -90,7 +90,8 @@ class LongTermMemory:
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": extraction_user_prompt},
-                ]
+                ],
+                enable_thinking=False,
             )
             for fact in response_json.get("facts", []):
                 facts.append(Fact.from_flat_payload(fact))
@@ -226,7 +227,8 @@ class LongTermMemory:
                 messages=[
                     {"role": "system", "content": update_system_prompt},
                     {"role": "user", "content": update_user_prompt},
-                ]
+                ],
+                enable_thinking=False,
             )
             parsed_actions: list[Action] = []
             for action_json in update_response_json["actions"]:

@@ -68,7 +68,9 @@ class ConfigLoader:
             loaded_config = Config.model_validate(data)
             time.set_timezone(loaded_config.runtime.timezone)
             self._live_config = loaded_config
-            logger.info(f"Workspace config loaded: yiqi={loaded_config.yiqi.agent_name}, user={loaded_config.user.user_name}")
+            logger.info(
+                f"Workspace config loaded: yiqi={loaded_config.yiqi.agent_name}, user={loaded_config.user.user_name}"
+            )
 
         except ValidationError as e:
             raise RuntimeError(f"Invalid config schema at {config_file_path}, {e}") from e
@@ -85,6 +87,12 @@ class ConfigLoader:
         if not self._live_config:
             raise RuntimeError("Config is not loaded")
         return self._live_config.model_copy(deep=True)
+
+    def get_workspace_path(self) -> str:
+        """获取当前工作区绝对路径。"""
+        if not self._workspace_path:
+            raise RuntimeError("Workspace path is not set")
+        return self._workspace_path
 
 
 config: ConfigLoader = ConfigLoader()

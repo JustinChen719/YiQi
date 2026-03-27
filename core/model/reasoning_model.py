@@ -36,6 +36,7 @@ class ReasoningModel(BaseMessageModel):
     def generate_json(
         self,
         messages: list[ChatCompletionMessageParam],
+        enable_thinking: bool | None = None,
     ) -> dict[str, Any]:
         """
         生成[非流式]JSON响应。
@@ -49,6 +50,7 @@ class ReasoningModel(BaseMessageModel):
         response: ChatCompletion = self._generate(
             messages=messages,
             stream=False,
+            enable_thinking=enable_thinking,
             response_format={"type": "json_object"},
         )
 

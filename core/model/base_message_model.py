@@ -20,7 +20,11 @@ class BaseMessageModel(BaseModel):
         super().__init__(name, base_url, api_key, timeout, retries)
         self._enable_thinking = enable_thinking
 
-    def generate(self, messages: list[ChatCompletionMessageParam]) -> ChatCompletion:
+    def generate(
+        self,
+        messages: list[ChatCompletionMessageParam],
+        enable_thinking: bool | None = None,
+    ) -> ChatCompletion:
         """
         生成[非流式]消息响应。
 
@@ -33,6 +37,7 @@ class BaseMessageModel(BaseModel):
         response: ChatCompletion = self._generate(
             messages=messages,
             stream=False,
+            enable_thinking=enable_thinking,
         )
 
         if response.usage:
@@ -45,7 +50,11 @@ class BaseMessageModel(BaseModel):
 
         return response
 
-    def generate_stream(self, messages: list[ChatCompletionMessageParam]) -> Generator[ChatCompletionChunk, None, None]:
+    def generate_stream(
+        self,
+        messages: list[ChatCompletionMessageParam],
+        enable_thinking: bool | None = None,
+    ) -> Generator[ChatCompletionChunk, None, None]:
         """
         生成[流式]消息响应。
 
@@ -58,6 +67,7 @@ class BaseMessageModel(BaseModel):
         response: Stream[ChatCompletionChunk] = self._generate(
             messages=messages,
             stream=True,
+            enable_thinking=enable_thinking,
         )
 
         input_token = 0
@@ -82,6 +92,7 @@ class BaseMessageModel(BaseModel):
         self,
         messages: list[ChatCompletionMessageParam],
         stream: Literal[False],
+        enable_thinking: bool | None = None,
         response_format: ResponseFormat | Omit = Omit(),
     ) -> ChatCompletion: ...
 
@@ -90,6 +101,7 @@ class BaseMessageModel(BaseModel):
         self,
         messages: list[ChatCompletionMessageParam],
         stream: Literal[True],
+        enable_thinking: bool | None = None,
         response_format: ResponseFormat | Omit = Omit(),
     ) -> Stream[ChatCompletionChunk]: ...
 
@@ -97,6 +109,7 @@ class BaseMessageModel(BaseModel):
         self,
         messages: list[ChatCompletionMessageParam],
         stream: bool,
+        enable_thinking: bool | None = None,
         response_format: ResponseFormat | Omit = Omit(),
     ) -> ChatCompletion | Stream[ChatCompletionChunk]:
         for i in range(self.retries):
@@ -106,7 +119,9 @@ class BaseMessageModel(BaseModel):
                     messages=messages,
                     stream=stream,
                     stream_options={"include_usage": True} if stream else None,
-                    extra_body={"enable_thinking": self._enable_thinking},
+                    extra_body={
+                        "enable_thinking": enable_thinking if enable_thinking is not None else self._enable_thinking
+                    },
                     response_format=response_format,
                 )
             except Exception as e:

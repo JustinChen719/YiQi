@@ -70,6 +70,12 @@ class WorkspaceWizard:
         task_scheduler_max_workers = int(
             Prompt.ask("Task scheduler max workers", default="4", show_default=True).strip()
         )
+        embedding_cache_max_entries = int(
+            Prompt.ask("Embedding cache max entries", default="10000", show_default=True).strip()
+        )
+        embedding_cache_cleanup_threshold = int(
+            Prompt.ask("Embedding cache cleanup threshold", default="12000", show_default=True).strip()
+        )
         timezone = Prompt.ask("Timezone", default=DEFAULT_TIMEZONE, show_default=True).strip() or DEFAULT_TIMEZONE
 
         now = int(time.time())
@@ -84,6 +90,8 @@ class WorkspaceWizard:
             host=runtime_host,
             port=runtime_port,
             task_scheduler_max_workers=task_scheduler_max_workers,
+            embedding_cache_max_entries=embedding_cache_max_entries,
+            embedding_cache_cleanup_threshold=embedding_cache_cleanup_threshold,
             timezone=timezone,
         )
         payload = self._build_workspace_config(
@@ -105,6 +113,8 @@ class WorkspaceWizard:
                     f"runtime_host: [bold]{runtime_host}[/bold]\n"
                     f"runtime_port: [bold]{runtime_port}[/bold]\n"
                     f"task_scheduler_max_workers: [bold]{task_scheduler_max_workers}[/bold]\n"
+                    f"embedding_cache_max_entries: [bold]{embedding_cache_max_entries}[/bold]\n"
+                    f"embedding_cache_cleanup_threshold: [bold]{embedding_cache_cleanup_threshold}[/bold]\n"
                     f"timezone: [bold]{timezone}[/bold]"
                 ),
                 title="Setup Summary",
@@ -248,11 +258,22 @@ class WorkspaceWizard:
             "user_id": self._md5(user_name),
         }
 
-    def _build_runtime_config(self, *, host: str, port: int, task_scheduler_max_workers: int, timezone: str) -> dict:
+    def _build_runtime_config(
+        self,
+        *,
+        host: str,
+        port: int,
+        task_scheduler_max_workers: int,
+        embedding_cache_max_entries: int,
+        embedding_cache_cleanup_threshold: int,
+        timezone: str,
+    ) -> dict:
         return {
             "host": host or "127.0.0.1",
             "port": port,
             "task_scheduler_max_workers": task_scheduler_max_workers,
+            "embedding_cache_max_entries": embedding_cache_max_entries,
+            "embedding_cache_cleanup_threshold": embedding_cache_cleanup_threshold,
             "timezone": timezone or DEFAULT_TIMEZONE,
         }
 
