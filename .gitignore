@@ -1,14 +1,16 @@
-
+# Development artifacts
 .vscode/
 __pycache__/
 
+# Local development artifacts
 docker_services/
 tests/
 test.ipynb
 
+# Runtime workspace
 workspace/*
 !workspace/yiqi.example.json
 
-# Markdown files
+# Markdown docs
 *.md
 !README.md

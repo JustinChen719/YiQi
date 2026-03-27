@@ -6,13 +6,8 @@ import time as pytime
 import threading
 
 os.environ.setdefault("no_proxy", "localhost,127.0.0.1")
-if __package__ is None or __package__ == "":
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.utils import logger
-
-HOST = "127.0.0.1"
-PORT = 18791
 
 
 def run_daemon(workspace_path: str) -> int:
@@ -49,11 +44,12 @@ def run_serve(workspace_path: str) -> int:
     from core.interface.gateway import Gateway
 
     config.load(workspace_path=workspace_path)
-    assistant = YiQi()
+    runtime_config = config.get_snapshot().runtime
+    assistant = YiQi.load()
     stop_event = threading.Event()
     gateway: Gateway = Gateway(
-        host=HOST,
-        port=PORT,
+        host=runtime_config.host,
+        port=runtime_config.port,
         agent=assistant,
         stop_event=stop_event,
     )
@@ -77,9 +73,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if commands and commands[0] != "start":
             # 执行指令
+            from core.configs import config
             from core.interface.control.client import ControlClient
 
-            client = ControlClient(host=HOST, port=PORT)
+            config.load(workspace_path=args.workspace)
+            runtime_config = config.get_snapshot().runtime
+            client = ControlClient(host=runtime_config.host, port=runtime_config.port)
             command_text = " ".join(commands).strip()
             response = client.send(command_text)
             print(response.message)

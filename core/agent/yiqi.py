@@ -16,18 +16,22 @@ class YiQi:
             cls._instance = super(YiQi, cls).__new__(cls)
         return cls._instance
 
-    def __init__(self):
-        self._task_scheduler = TaskScheduler(max_workers=4)
-        config_snapshot = config.get_snapshot()
-        self._build(config_snapshot)
+    @classmethod
+    def load(cls) -> "YiQi":
+        assistant = cls()
+        assistant._build(config.get_snapshot())
+        return assistant
 
     def reload(self):
         config.reload()
-        config_snapshot = config.get_snapshot()
-        self._build(config_snapshot)
+        self._build(config.get_snapshot())
 
     def _build(self, config_snapshot: Config):
         logger.info(f"Loading YiQi agent {config_snapshot.yiqi.agent_name}")
+
+        if hasattr(self, "_task_scheduler"):
+            self._task_scheduler.shutdown()
+        self._task_scheduler = TaskScheduler(max_workers=config_snapshot.runtime.task_scheduler_max_workers)
 
         logger.info("Loading Factories...")
         self.models = ModelFactory.create(model_config=config_snapshot.models)

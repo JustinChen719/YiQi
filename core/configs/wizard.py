@@ -65,6 +65,11 @@ class WorkspaceWizard:
             self._console.print(f"[bold red]{error}[/bold red]")
             agent_name = Prompt.ask("Agent name", default=DEFAULT_AGENT_NAME, show_default=True).strip()
 
+        runtime_host = Prompt.ask("Runtime host", default="127.0.0.1", show_default=True).strip() or "127.0.0.1"
+        runtime_port = int(Prompt.ask("Runtime port", default="17170", show_default=True).strip())
+        task_scheduler_max_workers = int(
+            Prompt.ask("Task scheduler max workers", default="4", show_default=True).strip()
+        )
         timezone = Prompt.ask("Timezone", default=DEFAULT_TIMEZONE, show_default=True).strip() or DEFAULT_TIMEZONE
 
         now = int(time.time())
@@ -75,7 +80,12 @@ class WorkspaceWizard:
         models = self._build_models_config(customize=customize_models)
         yiqi = self._build_yiqi_config(user_name=user_name, agent_name=agent_name, timestamp=now)
         user = self._build_user_config(user_name=user_name)
-        runtime = self._build_runtime_config(timezone=timezone)
+        runtime = self._build_runtime_config(
+            host=runtime_host,
+            port=runtime_port,
+            task_scheduler_max_workers=task_scheduler_max_workers,
+            timezone=timezone,
+        )
         payload = self._build_workspace_config(
             infra=infra,
             models=models,
@@ -92,6 +102,9 @@ class WorkspaceWizard:
                     f"config: [bold]{config_path}[/bold]\n"
                     f"user_name: [bold]{user_name}[/bold]\n"
                     f"agent_name: [bold]{agent_name}[/bold]\n"
+                    f"runtime_host: [bold]{runtime_host}[/bold]\n"
+                    f"runtime_port: [bold]{runtime_port}[/bold]\n"
+                    f"task_scheduler_max_workers: [bold]{task_scheduler_max_workers}[/bold]\n"
                     f"timezone: [bold]{timezone}[/bold]"
                 ),
                 title="Setup Summary",
@@ -235,8 +248,11 @@ class WorkspaceWizard:
             "user_id": self._md5(user_name),
         }
 
-    def _build_runtime_config(self, *, timezone: str) -> dict:
+    def _build_runtime_config(self, *, host: str, port: int, task_scheduler_max_workers: int, timezone: str) -> dict:
         return {
+            "host": host or "127.0.0.1",
+            "port": port,
+            "task_scheduler_max_workers": task_scheduler_max_workers,
             "timezone": timezone or DEFAULT_TIMEZONE,
         }
 

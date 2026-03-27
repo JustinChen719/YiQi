@@ -45,6 +45,9 @@
         "user_id": "user_md5"
     },
     "runtime": {
+        "host": "127.0.0.1",
+        "port": 17170,
+        "task_scheduler_max_workers": 4,
         "timezone": "Asia/Shanghai"
     },
     "create_time": 0,

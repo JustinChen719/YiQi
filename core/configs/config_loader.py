@@ -1,27 +1,13 @@
 import os
 import json
+from pydantic import ValidationError
 
 from core.utils import logger, time
-from core.schemas.config import (
-    Config,
-    InfraConfig,
-    ModelConfig,
-    Neo4jConfig,
-    QdrantConfig,
-    RuntimeConfig,
-    UserConfig,
-    YiQiConfig,
-)
+from core.schemas.config import Config
 
 
 class ConfigLoader:
     _instance = None
-
-    infra: InfraConfig
-    models: ModelConfig
-    yiqi: YiQiConfig
-    user: UserConfig
-    runtime: RuntimeConfig
 
     def __new__(cls):
         if cls._instance is None:
@@ -31,6 +17,15 @@ class ConfigLoader:
         return cls._instance
 
     def validate(self, workspace_path: str) -> bool:
+        """
+        校验工作区目录及配置文件是否存在。
+
+        Args:
+            workspace_path (str): 待校验的工作区路径。
+
+        Returns:
+            bool: 工作区路径合法且包含 yiqi.json 时返回 True，否则返回 False。
+        """
         try:
             workspace_path = os.path.expanduser(workspace_path)
             if not os.path.isdir(workspace_path):
@@ -45,25 +40,23 @@ class ConfigLoader:
         return True
 
     def load(self, workspace_path: str) -> None:
+        """
+        从指定工作区加载配置，并刷新当前运行中的配置快照。
+
+        Args:
+            workspace_path (str): 工作区路径。
+        """
         self._workspace_path = os.path.expanduser(workspace_path)
         self._load_config()
 
     def reload(self) -> None:
+        """基于当前已记录的工作区路径重新加载配置。"""
         if not self._live_config:
             raise RuntimeError("Config is not loaded")
         self._load_config()
 
-    def get_snapshot(self) -> Config:
-        if not self._live_config:
-            raise RuntimeError("Config is not loaded")
-        return self._live_config.model_copy(deep=True)
-
-    def get_live(self) -> Config:
-        if not self._live_config:
-            raise RuntimeError("Config is not loaded")
-        return self._live_config.model_copy(deep=True)
-
     def _load_config(self) -> None:
+        config_file_path = ""
         try:
             if not self._workspace_path:
                 raise RuntimeError("Workspace path is not set")
@@ -71,30 +64,27 @@ class ConfigLoader:
             config_file_path = os.path.join(self._workspace_path, "yiqi.json")
             with open(config_file_path, "r", encoding="utf-8") as f:
                 data = json.load(f) or {}
-                self._validate_sections(data)
 
-            workspace = Config.model_validate(data)
-            self.infra = workspace.infra
-            self.models = workspace.models
-            self.yiqi = workspace.yiqi
-            self.user = workspace.user
-            self.runtime = workspace.runtime
-            time.set_timezone(self.runtime.timezone)
+            loaded_config = Config.model_validate(data)
+            time.set_timezone(loaded_config.runtime.timezone)
+            self._live_config = loaded_config
+            logger.info(f"Workspace config loaded: yiqi={loaded_config.yiqi.agent_name}, user={loaded_config.user.user_name}")
 
-            self._live_config = workspace.model_copy(deep=True)
-            logger.info(f"Workspace config loaded: yiqi={self.yiqi.agent_name}, user={self.user.user_name}")
-
+        except ValidationError as e:
+            raise RuntimeError(f"Invalid config schema at {config_file_path}, {e}") from e
         except Exception as e:
-            raise RuntimeError(f"Failed to load config from {config_file_path}, {e}")
+            raise RuntimeError(f"Failed to load config from {config_file_path}, {e}") from e
 
-    def _validate_sections(self, data: dict) -> None:
-        required_sections = ["infra", "models", "yiqi", "user", "runtime"]
-        missing_sections = [key for key in required_sections if key not in data]
-        if missing_sections:
-            raise ValueError(f"Missing config sections: {', '.join(missing_sections)}")
-        for key in required_sections:
-            if not isinstance(data.get(key), dict):
-                raise TypeError(f"Config section '{key}' must be a mapping")
+    def get_snapshot(self) -> Config:
+        """
+        获取当前配置的深拷贝快照，供调用方安全读取。
+
+        Returns:
+            Config: 当前配置的独立副本。
+        """
+        if not self._live_config:
+            raise RuntimeError("Config is not loaded")
+        return self._live_config.model_copy(deep=True)
 
 
 config: ConfigLoader = ConfigLoader()
