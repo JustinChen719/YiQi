@@ -53,16 +53,19 @@ class EmbeddingModel(BaseModel):
         missing_positions: dict[str, list[int]] = {}
         cached_embeddings = self._cache.get_many(texts) if self._cache else {}
 
+        # 统计未命中缓存的文本
         for index, text in enumerate(texts):
             cached_embedding = cached_embeddings.get(text)
             if cached_embedding is not None:
                 results[index] = cached_embedding
+                logger.debug(f"Hit cache for '{text}'")
                 continue
             if text not in missing_positions:
                 missing_texts.append(text)
                 missing_positions[text] = []
             missing_positions[text].append(index)
 
+        # 生成未命中缓存的文本的向量
         if missing_texts:
             response = self._generate(missing_texts)
             sorted_embeddings = sorted(response.data, key=lambda x: x.index)

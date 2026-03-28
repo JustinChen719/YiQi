@@ -8,7 +8,7 @@ from core.utils import hash
 
 
 class EmbeddingCache:
-    DB_FILENAME = "embedding_cache.sqlite3"
+    DB_FILENAME = "embedding_cache.db"
 
     def __init__(
         self,
