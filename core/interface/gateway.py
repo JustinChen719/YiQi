@@ -111,7 +111,7 @@ class Gateway:
         input_text: str = request.input_text.strip()
         if input_text.startswith("/"):
             # 用户指令
-            command_result: CommandResult = self._command_dispatcher.execute(command_line=input_text)
+            command_result: CommandResult = self._command_dispatcher.execute(command_line=input_text[1:].strip())
             yield GatewayEvent(
                 type=EventType.ERROR if not command_result.ok else EventType.SYSTEM,
                 content=command_result.message,

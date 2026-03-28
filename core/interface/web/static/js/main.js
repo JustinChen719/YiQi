@@ -18,7 +18,7 @@ const WS_ENDPOINT = `${window.location.protocol === "https:" ? "wss" : "ws"}://$
 const dom = queryDom();
 const logStore = createLogStore(LOG_LIMIT);
 const pendingAssistantByRequest = new Map();
-let wsSessionId = "";
+let wsConnectionId = "";
 
 function makeRequestId() {
   if (window.crypto && typeof window.crypto.randomUUID === "function") {
@@ -115,14 +115,14 @@ const wsClient = createWsChatClient({
     appendControlLog("ws_connect", true, `connected: ${WS_ENDPOINT}`, 0);
   },
   onDisconnected() {
-    wsSessionId = "";
-    dom.wsSessionIdEl.textContent = "-";
+    wsConnectionId = "";
+    dom.wsConnectionIdEl.textContent = "-";
   },
   onSystem(msg) {
     const eventName = String(msg.event || "");
     if (eventName === "connected" && msg.detail && msg.detail.session_id) {
-      wsSessionId = String(msg.detail.session_id);
-      dom.wsSessionIdEl.textContent = wsSessionId;
+      wsConnectionId = String(msg.detail.session_id);
+      dom.wsConnectionIdEl.textContent = wsConnectionId;
     }
     appendControlLog(`ws:${eventName || "system"}`, true, JSON.stringify(msg.detail || {}), 0);
   },

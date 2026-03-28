@@ -11,7 +11,7 @@ export function queryDom() {
     commandButtons: Array.from(document.querySelectorAll("button[data-command]")),
     wsStatusBadgeEl: document.getElementById("wsStatusBadge"),
     wsEndpointEl: document.getElementById("wsEndpoint"),
-    wsSessionIdEl: document.getElementById("wsSessionId"),
+    wsConnectionIdEl: document.getElementById("wsConnectionId"),
     wsConnectBtnEl: document.getElementById("wsConnectBtn"),
     wsDisconnectBtnEl: document.getElementById("wsDisconnectBtn"),
     chatListEl: document.getElementById("chatList"),
