@@ -36,6 +36,9 @@ class MemoryActionExecutor:
                     self._handle_update_action(action)
                 elif action.type == ActionType.DELETE:
                     self._handle_delete_action(action)
+                elif action.type == ActionType.IGNORE:
+                    # 忽略ignore操作
+                    continue
                 else:
                     logger.warning(f"Unknown action type {action.type} for fact {action.fact}")
             except Exception as e:
