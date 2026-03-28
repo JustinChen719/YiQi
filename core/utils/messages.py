@@ -10,7 +10,7 @@ from openai.types.chat import (
 )
 from openai.types.chat.chat_completion_content_part_text_param import ChatCompletionContentPartTextParam
 
-from core.schemas.config import UserConfig
+from core.schemas.config import UserConfig, YiQiConfig
 
 
 class MessageUtil:
@@ -18,6 +18,7 @@ class MessageUtil:
         self,
         messages: list[ChatCompletionMessageParam],
         user_config: UserConfig,
+        yiqi_config: YiQiConfig,
         trace: bool = False,
     ) -> str:
         """
@@ -26,7 +27,8 @@ class MessageUtil:
 
         Args:
             messages (list[ChatCompletionMessageParam]): 对话消息列表。
-            user_config (UserConfig): 当前用户配置，用于解析 user/assistant 名称。
+            user_config (UserConfig): 当前用户配置，用于解析 user 名称。
+            yiqi_config (YiQiConfig): 当前 YiQi 配置，用于解析 assistant 名称。
             trace (bool, optional): 是否记录 tool 调用链路。默认关闭。
 
         Returns:
@@ -58,7 +60,7 @@ class MessageUtil:
                 lines.extend(
                     self._render_assistant_message(
                         cast(ChatCompletionAssistantMessageParam, message),
-                        user_config,
+                        yiqi_config,
                         tool_names,
                         trace,
                     )
@@ -71,7 +73,7 @@ class MessageUtil:
 
                 line = self._render_tool_message(
                     cast(ChatCompletionToolMessageParam, message),
-                    user_config,
+                    yiqi_config,
                     tool_names,
                 )
                 if line:
@@ -104,7 +106,7 @@ class MessageUtil:
     def _render_assistant_message(
         self,
         message: ChatCompletionAssistantMessageParam,
-        user_config: UserConfig,
+        yiqi_config: YiQiConfig,
         tool_names: dict[str, str],
         trace: bool,
     ) -> list[str]:
@@ -113,13 +115,10 @@ class MessageUtil:
         if content is None:
             content = ""
         elif not isinstance(content, str):
-            content = "\n".join(
-                item["text"] if item["type"] == "text" else item["refusal"]
-                for item in content
-            )
+            content = "\n".join(item["text"] if item["type"] == "text" else item["refusal"] for item in content)
 
         if content:
-            lines.append(f"{user_config.agent_name}: {content}")
+            lines.append(f"{yiqi_config.agent_name}: {content}")
 
         if not trace:
             return lines
@@ -139,17 +138,14 @@ class MessageUtil:
             if tool_call_id:
                 tool_names[tool_call_id] = tool_name
 
-            lines.append(
-                f"{user_config.agent_name} -> {tool_name}: "
-                f"{self._stringify_arguments(arguments)}"
-            )
+            lines.append(f"{yiqi_config.agent_name} -> {tool_name}: " f"{self._stringify_arguments(arguments)}")
 
         return lines
 
     def _render_tool_message(
         self,
         message: ChatCompletionToolMessageParam,
-        user_config: UserConfig,
+        yiqi_config: YiQiConfig,
         tool_names: dict[str, str],
     ) -> str:
         content = message["content"]
@@ -160,7 +156,7 @@ class MessageUtil:
             return ""
 
         tool_name = tool_names.get(message["tool_call_id"], "tool")
-        return f"{tool_name} -> {user_config.agent_name}: {content}"
+        return f"{tool_name} -> {yiqi_config.agent_name}: {content}"
 
     @staticmethod
     def _join_text_parts(parts: Iterable[ChatCompletionContentPartTextParam]) -> str:

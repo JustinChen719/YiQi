@@ -65,6 +65,7 @@ class ContextModule:
         recent_conversation_text: str = message.render(
             messages=context_messages,
             user_config=self._user_config,
+            yiqi_config=self._yiqi_config,
             trace=True,
         )
 
