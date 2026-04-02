@@ -4,6 +4,7 @@ from core.agent.chat_module import ChatModule
 from core.agent.context_module import ContextModule
 from core.model.factory import ModelFactory
 from core.memory.factory import MemoryFactory
+from core.schemas.agent import TaskGroupName
 from core.agent.task_scheduler import TaskScheduler
 from core.schemas.config import Config
 
@@ -52,7 +53,11 @@ class YiQi:
             yiqi_config=config_snapshot.yiqi,
             task_scheduler=self._task_scheduler,
         )
-        self.chat_module = ChatModule(chat_model=self.models.chat_model)
+        self.chat_module = ChatModule(
+            chat_model=self.models.chat_model,
+            yiqi_config=config_snapshot.yiqi,
+            user_config=config_snapshot.user,
+        )
 
         logger.info(f"YiQi agent {config_snapshot.yiqi.agent_name} loaded")
 
@@ -61,14 +66,23 @@ class YiQi:
         user_input: str,
     ):
         self.context_module.add_message(role="user", content=user_input)
-        context = self.context_module.get_context(user_input=user_input)
 
-        response_content: str = ""
-        for delta in self.chat_module.chat(context):
-            response_content += delta
-            yield delta
+        try:
+            context_text = self.context_module.get_context(user_input=user_input)
 
-        self.context_module.add_message(role="assistant", content=response_content)
+            response_content: str = ""
+            for chunk in self.chat_module.chat(context_text):
+                if chunk.choices and chunk.choices[0].delta.content:
+                    delta = chunk.choices[0].delta.content
+                    response_content += delta
+                    yield delta
+
+            self.context_module.add_message(role="assistant", content=response_content)
+        except Exception:
+            self.context_module.rollback_message(role="user")
+            raise
+        finally:
+            self._task_scheduler.wait(group_name=TaskGroupName.CONTEXT)
 
     def print_usage(self):
         """

@@ -1,29 +1,11 @@
 from __future__ import annotations
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from enum import Enum
 from threading import Lock
 from typing import Any, Callable
 
 from core.utils import logger, time
-
-
-class TaskWaitPolicy(str, Enum):
-    IMMEDIATE = "immediate"
-    BEFORE_GROUP_COMPLETE = "before_group_complete"
-    DETACHED = "detached"
-
-
-class TaskStatus(str, Enum):
-    PENDING = "pending"
-    RUNNING = "running"
-    COMPLETED = "completed"
-    FAILED = "failed"
-
-
-class TaskGroupName(str, Enum):
-    DEFAULT = "default"
-    CHAT = "chat"
+from core.schemas.agent import TaskGroupName, TaskStatus, TaskWaitPolicy
 
 
 @dataclass

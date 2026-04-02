@@ -64,11 +64,6 @@ class ShortTermMemory:
             role (Literal["user", "assistant", "tool"]): 消息角色。
             content (str): 消息内容。
             tool_call_id (str | None): 工具调用 ID，仅当 role 为 tool 时需要。
-
-        Raises:
-            ValueError: 当 role 不是 user、assistant、tool 之一时。
-            ValueError: 当同一角色连续出现时。
-            ValueError: 当第一条消息的角色是 assistant 或 tool 时。
         """
         if role not in ["user", "assistant", "tool"]:
             raise ValueError(f"Invalid role: {role}. Must be one of: user, assistant, tool")
@@ -150,15 +145,29 @@ class ShortTermMemory:
             f"Compacted short term memory: compact_message_count={compact_message_count}, kept_recent_rounds={self._context_rounds}, message_count={len(self._messages)}"
         )
 
-    def remove_last_message(self):
+    def remove_last_message(self, role: Literal["user", "assistant"]) -> bool:
         """
-        删除最后一条消息
+        删除最后一条指定角色消息。
+
+        Args:
+            role (Literal["user", "assistant"]): 消息角色。
+
+        Returns:
+            bool: 是否删除成功。
         """
-        if self._messages:
-            self._messages.pop()
-            logger.debug("Removed last message from short term memory")
-        else:
+        if not self._messages:
             logger.warning("No messages to remove from short term memory")
+            return False
+
+        if self._messages[-1]["role"] != role:
+            logger.warning(
+                f"Skip removing last message from short term memory: expected_role={role}, actual_role={self._messages[-1]['role']}"
+            )
+            return False
+
+        self._messages.pop()
+        logger.debug(f"Removed last message from short term memory: role={role}")
+        return True
 
     def clear_messages(self):
         """

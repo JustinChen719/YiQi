@@ -1,46 +1,70 @@
+from pathlib import Path
 from openai.types.chat import ChatCompletionMessageParam
 
 from core.utils import logger
+from core.configs import config
 from core.model.chat_model import ChatModel
-from core.configs.prompts.chat import build_chat_style_user_prompt
+from core.schemas.config import UserConfig, YiQiConfig
+from core.configs.prompts.chat import (
+    DEFAULT_AGENT_CONTEXT_MARKDOWN,
+    DEFAULT_AGENT_EXAMPLES_MARKDOWN,
+    DEFAULT_AGENT_SOUL_MARKDOWN,
+    DEFAULT_AGENT_STYLE_MARKDOWN,
+    build_chat_system_prompt,
+    build_chat_user_prompt,
+)
 
 
 class ChatModule:
+    BOOTSTRAP_DIR_NAME = "bootstrap"
+
     def __init__(
         self,
         chat_model: ChatModel,
+        yiqi_config: YiQiConfig,
+        user_config: UserConfig,
     ):
-        self._chat_model = chat_model
+        self._chat_model: ChatModel = chat_model
+        self._agent_name: str = yiqi_config.agent_name
+        self._user_name: str = user_config.user_name
+
+        self._bootstrap_dir: Path = Path(config.get_workspace_path()) / self.BOOTSTRAP_DIR_NAME
+        self._bootstrap_dir.mkdir(parents=True, exist_ok=True)
+        bootstrap_defaults: dict[str, str] = {
+            "SOUL.md": DEFAULT_AGENT_SOUL_MARKDOWN,
+            "STYLE.md": DEFAULT_AGENT_STYLE_MARKDOWN,
+            "CONTEXT.md": DEFAULT_AGENT_CONTEXT_MARKDOWN,
+            "EXAMPLES.md": DEFAULT_AGENT_EXAMPLES_MARKDOWN,
+        }
+        bootstrap_texts: dict[str, str] = {}
+        for file_name, default_markdown in bootstrap_defaults.items():
+            file_path = self._bootstrap_dir / file_name
+            if not file_path.exists():
+                file_path.write_text(default_markdown + "\n", encoding="utf-8")
+                logger.info(f"Initialized bootstrap file: {file_name}")
+            bootstrap_texts[file_name] = file_path.read_text(encoding="utf-8").strip()
+
+        self._soul_text: str = bootstrap_texts["SOUL.md"]
+        self._style_text: str = bootstrap_texts["STYLE.md"]
+        self._context_text: str = bootstrap_texts["CONTEXT.md"]
+        self._examples_text: str = bootstrap_texts["EXAMPLES.md"]
+
         logger.info("Chat module loaded")
 
-    def chat(self, context: list[ChatCompletionMessageParam]):
-        # todo 完善上下文装配机制
-        personality = (
-            "Calm, observant, and concise. "
-            "Usually sounds grounded, practical, and lightly warm rather than overly enthusiastic. "
-            "Tends to speak directly, but not harshly."
+    def chat(self, context_text: str):
+        system_prompt = build_chat_system_prompt(
+            agent_name=self._agent_name,
+            user_name=self._user_name,
+            soul_text=self._soul_text,
+            style_text=self._style_text,
+            context_text=self._context_text,
+            examples_text=self._examples_text,
         )
-        catchphrases = """
-- 我来整理一下
-- 这件事可以这样处理
-- 先看关键点
-""".strip()
-        reference_quotes = """
-- 复杂问题先拆开，逐个处理。
-- 不急着下结论，先把上下文对齐。
-- 能直接落地的方案，通常比抽象讨论更有价值。
-- 先别把问题说大，先把真正卡住的地方找出来。
-""".strip()
-
-        style_prompt = build_chat_style_user_prompt(
-            personality_text=personality,
-            catchphrases_text=catchphrases,
-            reference_quotes_text=reference_quotes,
+        user_prompt = build_chat_user_prompt(context_text=context_text)
+        response = self._chat_model.generate_stream(
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ]
         )
-        messages = [*context, {"role": "user", "content": style_prompt}]
-        response = self._chat_model.generate_stream(messages=messages)
-
-        for chunk in response:
-            if chunk.choices and chunk.choices[0].delta.content:
-                delta = chunk.choices[0].delta.content
-                yield delta
+        return response

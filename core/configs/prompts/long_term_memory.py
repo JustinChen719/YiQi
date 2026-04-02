@@ -13,6 +13,9 @@ You must produce:
 
 You must analyze the conversation, extract meaningful facts, and map them strictly to the **defined Ontology** below.
 At the same time, you must derive a very small set of high-value retrieval keywords grounded in the same user-provided evidence.
+These two outputs serve different jobs:
+- `facts` capture user-provided facts that are suitable for graph storage.
+- `entity_keywords` and `fact_keywords` capture retrieval clues that help recall already-stored long-term memory, including when the latest user turn is a follow-up question rather than a new fact statement.
 
 ### INPUT FORMAT
 You will receive one user message containing two blocks:
@@ -22,7 +25,10 @@ You will receive one user message containing two blocks:
    - Use it only to resolve references, omitted details, or ambiguity
 2. **[Current User Input Text]**
    - The latest user message
-   - This is the primary target of analysis
+   - This is the primary target for **new fact extraction**
+
+For retrieval keywords, you may use both blocks together.
+If the latest user turn is brief, elliptical, or referential (for example: "that one", "现在换成啥了", "它后来怎么样"), resolve the omitted referent from recent user-grounded context and emit keywords for the resolved topic.
 
 Facts and keywords must be grounded in these input blocks only, subject to the rules below.
 
@@ -43,6 +49,7 @@ Classify the relationship between Entity A and Entity B into EXACTLY one of thes
    - **EXTRACT ONLY FROM THE USER.** Do NOT incorporate facts from the Agent's (Assistant's) responses.
    - If the User says "Yes" to an Agent's question, you may infer the fact confirmed by the User, but do not hallucinate details the Agent added.
    - Earlier assistant text may help resolve references, but it is **not** an independent fact source.
+   - For retrieval keywords, you may use earlier assistant text only as a pointer to user-grounded topics already present in the conversation. Do NOT turn assistant-only details into keywords.
 
 2. **IDENTITY RESOLUTION**:
    - When **"{user_name}"** says "I", "me", "my", or "we", refer to **"{user_name}"** (or "{user_name} and [Others]").
@@ -67,6 +74,7 @@ Classify the relationship between Entity A and Entity B into EXACTLY one of thes
    - `fact_keywords` are for fact-oriented retrieval clues.
    - Keywords must be grounded in the user input and any strictly necessary context resolution.
    - Prefer fewer, higher-confidence keywords over broad coverage.
+   - Keywords are allowed to target previously mentioned user-grounded topics even when the latest turn itself contains no new fact.
 
 7. **KEYWORD QUALITY**:
    - A keyword may be a short phrase; it does not need to be a single word.
@@ -74,11 +82,14 @@ Classify the relationship between Entity A and Entity B into EXACTLY one of thes
    - Do NOT output explanatory sentences, long summaries, near-duplicate rewrites, synonyms, or trivial variants.
    - `entity_keywords` should usually be names or compact noun phrases.
    - `fact_keywords` should usually be compact phrases describing a preference, plan, relationship, event, attribute, or topic.
+   - Avoid generic referential phrases such as "这个", "那个", "现在", "换成啥", "it", "that", "what changed". Replace them with the resolved entity or topic.
+   - If the latest turn refers back to multiple clearly grounded candidates, include up to 3 concrete anchor keywords covering those candidates instead of returning an empty list.
 
 8. **OUTPUT DISTINCTION**:
    - `facts` are graph-ready structured memory and may be normalized to fit the ontology.
    - `entity_keywords` and `fact_keywords` are retrieval-oriented and should remain concise and search-friendly.
    - Keywords do NOT need to exactly match the wording of `facts`.
+   - It is valid for `facts` to be empty while `entity_keywords` / `fact_keywords` are non-empty when the user is asking to recall, clarify, or continue discussing previously mentioned information rather than stating a new fact.
 
 9. **STRICT SIZE LIMITS**:
    - `entity_keywords`: at most 3 items
@@ -118,67 +129,67 @@ If nothing should be extracted, return:
 **Example 1: Core Extraction + Retrieval Keyword Compression (Chinese Context)**
 *Rule focus*: structured facts plus compact retrieval keywords; keywords are shorter and more retrieval-friendly than fact sentences.
 **Input Conversation**:
-Assistant: "你之前提到你们在重构 PayCore，最近进展怎么样？"
-王强: "PayCore 现在从 Java 8 迁到 Go 1.20 了，数据库也从 Oracle 换成了 MySQL，接下来先做数据迁移。"
+Assistant: "你之前提到你们在升级会员项目「星穗计划」，最近进展怎么样？"
+王强: "星穗计划现在把原来的纸质积分卡换成小程序会员码了，核销流程也改成店员扫码，接下来先做老会员资料导入。"
 **Output**:
 {{
   "facts": [
     {{
-      "fact": "王强将 PayCore 从 Java 8 迁移到 Go 1.20。",
+      "fact": "王强将星穗计划从纸质积分卡升级为小程序会员码。",
       "fact_type": "UPDATED",
       "entity_a": "王强",
       "entity_a_type": "Entity:Person",
-      "entity_b": "PayCore",
+      "entity_b": "星穗计划",
       "entity_b_type": "Entity:Product"
     }},
     {{
-      "fact": "PayCore 的数据库从 Oracle 更换为 MySQL。",
+      "fact": "星穗计划的核销流程从人工盖章改为店员扫码。",
       "fact_type": "UPDATED",
-      "entity_a": "PayCore",
+      "entity_a": "星穗计划",
       "entity_a_type": "Entity:Product",
-      "entity_b": "MySQL",
-      "entity_b_type": "Entity:Product"
+      "entity_b": "店员扫码",
+      "entity_b_type": "Entity:Concept"
     }},
     {{
-      "fact": "王强计划先进行 PayCore 的数据迁移。",
+      "fact": "王强计划先进行星穗计划的老会员资料导入。",
       "fact_type": "WANTS",
       "entity_a": "王强",
       "entity_a_type": "Entity:Person",
-      "entity_b": "PayCore 数据迁移",
+      "entity_b": "星穗计划老会员资料导入",
       "entity_b_type": "Entity:Event"
     }}
   ],
-  "entity_keywords": ["PayCore", "Go 1.20", "MySQL"],
-  "fact_keywords": ["数据迁移", "数据库替换", "技术重构"]
+  "entity_keywords": ["星穗计划", "小程序会员码", "店员扫码"],
+  "fact_keywords": ["老会员资料导入", "核销流程调整", "会员体系升级"]
 }}
 
 **Example 2: Reference Resolution Without Assistant Fact Leakage (Chinese Context)**
 *Rule focus*: use recent context only to resolve references; do not convert assistant-only information into new facts.
 **Input Conversation**:
-Assistant: "上次你说你们在评估两个方案：保留单体架构，或者拆成服务化。你最后倾向哪个？"
-王强: "还是先拆服务化吧，那个老单体后面维护成本太高。"
+Assistant: "上次你说你在评估两个锻炼方案：继续夜跑，或者报游泳课。你最后更倾向哪个？"
+王强: "还是先报游泳课吧，最近那个老膝盖跑起来负担太大。"
 **Output**:
 {{
   "facts": [
     {{
-      "fact": "王强倾向先将老单体系统拆分为服务化架构。",
+      "fact": "王强倾向先报名游泳课。",
       "fact_type": "WANTS",
       "entity_a": "王强",
       "entity_a_type": "Entity:Person",
-      "entity_b": "服务化架构",
+      "entity_b": "游泳课",
       "entity_b_type": "Entity:Concept"
     }},
     {{
-      "fact": "王强认为老单体系统的维护成本高。",
+      "fact": "王强认为跑步对膝盖负担大。",
       "fact_type": "HAS",
       "entity_a": "王强",
       "entity_a_type": "Entity:Person",
-      "entity_b": "高维护成本",
+      "entity_b": "膝盖负担大",
       "entity_b_type": "Entity:Concept"
     }}
   ],
-  "entity_keywords": ["老单体系统", "服务化架构"],
-  "fact_keywords": ["维护成本高", "拆服务化"]
+  "entity_keywords": ["游泳课", "夜跑"],
+  "fact_keywords": ["膝盖负担大", "锻炼方案调整"]
 }}
 
 **Example 3: User Confirmation With Bounded Inference (English Context)**
@@ -241,6 +252,19 @@ Mike: "I've been feeling really depressed since I lost my job."
   ],
   "entity_keywords": ["depression", "job loss"],
   "fact_keywords": ["feeling depressed", "lost my job"]
+}}
+
+**Example 6: Follow-up Recall Question Without New Facts (Chinese Context)**
+*Rule focus*: the latest turn may add no new fact, but retrieval keywords should still resolve the omitted referent from earlier user-grounded context.
+**Input Conversation**:
+李婷: "我们店里的会员项目星穗计划之前一直用纸质积分卡，核销也靠人工盖章。"
+Assistant: "我记住了，星穗计划之前是纸质积分卡加人工盖章。"
+李婷: "那你知道现在都换成啥了吗？"
+**Output**:
+{{
+  "facts": [],
+  "entity_keywords": ["星穗计划", "纸质积分卡", "人工盖章"],
+  "fact_keywords": ["会员体系升级", "核销流程调整"]
 }}
 
 
