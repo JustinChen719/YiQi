@@ -180,14 +180,26 @@ class LongTermMemory:
             existing_facts=related_existing_facts_mapped,
             extracted_facts=facts,
         )
-        if not update_memory_actions:
-            logger.debug("No update memory actions generated")
+        valid_update_memory_actions: list[Action] = []
+        for action in update_memory_actions:
+            if not action.fact_id:
+                valid_update_memory_actions.append(action)
+                continue
+
+            try:
+                fact_index = int(action.fact_id)
+                if fact_index < 0:
+                    raise ValueError("fact_id must be non-negative")
+                action.fact_id = related_existing_facts_id_map[fact_index]
+                valid_update_memory_actions.append(action)
+            except (TypeError, ValueError, IndexError) as e:
+                logger.warning(f"Skip invalid action fact_id={action.fact_id}: {e}")
+
+        if not valid_update_memory_actions:
+            logger.debug("No valid update memory actions after fact_id mapping")
             return
 
-        for action in update_memory_actions:
-            if action.fact_id:
-                action.fact_id = related_existing_facts_id_map[int(action.fact_id)]
-        self._action_executor.execute(actions=update_memory_actions)
+        self._action_executor.execute(actions=valid_update_memory_actions)
 
     def _get_update_memory_actions(
         self,
