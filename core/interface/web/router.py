@@ -4,10 +4,11 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from core.schemas.interface.gateway import EventType, GatewayEvent, GatewayRequest, SourceType
 from core.interface.web.ws_protocol import (
@@ -79,7 +80,10 @@ class WebRouter:
             loop=asyncio.get_running_loop(),
         )
         # 这里只返回连接标识，当前并不承诺隔离会话上下文。
-        await cls._send_ws_payload(connection, system_message("connected", {"session_id": connection.connection_id}))
+        await cls._send_ws_payload(
+            connection,
+            system_message("connected", {"session_id": connection.connection_id}),
+        )
 
         worker_task = asyncio.create_task(cls._run_connection_worker(connection=connection, gateway=gateway))
         try:
@@ -105,7 +109,7 @@ class WebRouter:
                     return
                 continue
 
-            if not await cls._send_ws_payload(connection, ack_message(inbound.request_id)):
+            if inbound is None or not await cls._send_ws_payload(connection, ack_message(inbound.request_id)):
                 return
             if cls._should_mark_as_queued(connection):
                 if not await cls._send_ws_payload(
@@ -136,7 +140,10 @@ class WebRouter:
             connection.in_flight = True
             try:
                 async with cls._get_chat_lock():
-                    await cls._send_ws_payload(connection, system_message("processing", {"request_id": inbound.request_id}))
+                    await cls._send_ws_payload(
+                        connection,
+                        system_message("processing", {"request_id": inbound.request_id}),
+                    )
                     await cls._stream_gateway_events(
                         connection=connection,
                         gateway=gateway,
@@ -205,6 +212,8 @@ class WebRouter:
                 await cls._send_ws_payload(connection, error_message(request_id, "internal_error", str(item)))
                 return
 
+            if not isinstance(item, GatewayEvent):
+                continue
             event: GatewayEvent = item
             if event.type == EventType.DELTA:
                 await cls._send_ws_payload(connection, delta_message(request_id, event.content))
@@ -234,13 +243,13 @@ class WebRouter:
     async def _send_ws_payload(
         cls,
         connection: WebSocketConnectionContext,
-        payload: dict[str, Any],
+        payload: BaseModel,
     ) -> bool:
         if connection.client_gone:
             return False
 
         try:
-            await connection.websocket.send_json(payload)
+            await connection.websocket.send_json(payload.model_dump(mode="json", exclude_none=True))
             return True
         except WebSocketDisconnect:
             cls._mark_connection_closed(connection)

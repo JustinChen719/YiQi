@@ -3,97 +3,95 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>YiQi Control UI</title>
-  <link rel="stylesheet" href="/static/control.css" />
+  <title>YiQi 控制台</title>
+  <link rel="stylesheet" href="/static/control.css?v=20260329a" />
 </head>
 <body>
   <main class="app">
     <header class="hero">
-      <p class="kicker">YiQi Runtime Console</p>
-      <h1>Control UI</h1>
-      <p class="subtitle">控制区与聊天区分栏布局，便于运维与聊天操作并行进行。</p>
+      <p class="kicker">YiQi 控制台</p>
+      <h1>对话与运行日志</h1>
+      <p class="subtitle">左侧保留系统事件与运行日志，右侧专注当前会话和连接状态，信息层次更统一，也更适合长时间使用。</p>
     </header>
 
     <section class="card status-card">
-      <h2>Service Status</h2>
+      <div class="section-heading">
+        <div>
+          <p class="section-kicker">运行总览</p>
+          <h2>当前服务状态</h2>
+        </div>
+      </div>
       <dl class="status-grid">
         <div>
-          <dt>Service</dt>
+          <dt>服务地址</dt>
           <dd id="serviceEndpoint">-</dd>
         </div>
         <div>
-          <dt>Last Status</dt>
+          <dt>状态摘要</dt>
           <dd id="statusMessage">-</dd>
         </div>
         <div>
-          <dt>Updated At</dt>
+          <dt>更新时间</dt>
           <dd id="statusUpdatedAt">-</dd>
         </div>
       </dl>
     </section>
 
     <section class="layout-workspace">
-      <div class="layout-control-column">
-        <section class="card command-card">
-          <h2>Commands</h2>
-          <div class="button-row">
-            <button type="button" data-command="status">status</button>
-            <button type="button" data-command="help">help</button>
-            <button type="button" data-command="reload">reload</button>
-            <button type="button" data-command="stop" class="danger">stop</button>
-          </div>
-
-          <form id="customCommandForm" class="custom-form">
-            <label for="customCommandInput">Custom Command</label>
-            <div class="custom-form-row">
-              <input id="customCommandInput" name="command" type="text" placeholder="例如：usage 或 /help" autocomplete="off" />
-              <button id="sendCustomCommandBtn" type="submit">Send</button>
-            </div>
-          </form>
-        </section>
-
+      <aside class="layout-log-column">
         <section class="card log-card">
-          <div class="log-header">
-            <h2>Operation Log</h2>
-            <button id="clearLogBtn" type="button" class="ghost">Clear</button>
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">系统日志</p>
+              <h2>运行日志</h2>
+            </div>
+            <button id="clearLogBtn" type="button" class="ghost">清空</button>
           </div>
+          <p class="panel-note">保留连接事件、请求确认、错误和状态变化，方便快速回看当前运行过程。</p>
           <ul id="logList" class="log-list"></ul>
         </section>
-      </div>
+      </aside>
 
-      <aside class="layout-chat-column">
+      <section class="layout-chat-column">
         <section class="card chat-card">
-          <div class="chat-header">
-            <h2>Chat Console</h2>
-            <div id="wsStatusBadge" class="badge offline">offline</div>
-          </div>
-          <dl class="status-grid compact">
+          <div class="section-heading chat-heading">
             <div>
-              <dt>WebSocket</dt>
+              <p class="section-kicker">会话面板</p>
+              <h2>实时聊天</h2>
+            </div>
+            <div id="wsStatusBadge" class="badge offline">离线</div>
+          </div>
+
+          <dl class="status-grid status-grid-compact">
+            <div>
+              <dt>连接地址</dt>
               <dd id="wsEndpoint">-</dd>
             </div>
             <div>
-              <dt>Connection ID</dt>
+              <dt>连接标识</dt>
               <dd id="wsConnectionId">-</dd>
             </div>
           </dl>
-          <div class="button-row">
-            <button id="wsConnectBtn" type="button">connect</button>
-            <button id="wsDisconnectBtn" type="button" class="ghost">disconnect</button>
+
+          <div class="chat-toolbar">
+            <button id="wsConnectBtn" type="button">连接</button>
+            <button id="wsDisconnectBtn" type="button" class="ghost">断开</button>
           </div>
+
           <ul id="chatList" class="chat-list"></ul>
-          <form id="chatForm" class="custom-form">
-            <label for="chatInput">Send Message</label>
-            <div class="custom-form-row">
+
+          <form id="chatForm" class="chat-form">
+            <label for="chatInput">发送消息</label>
+            <div class="chat-form-row">
               <input id="chatInput" name="chat" type="text" placeholder="输入消息，走 /ws/chat" autocomplete="off" />
-              <button id="chatSendBtn" type="submit">Send</button>
+              <button id="chatSendBtn" type="submit">发送</button>
             </div>
           </form>
         </section>
-      </aside>
+      </section>
     </section>
   </main>
 
-  <script type="module" src="/static/js/main.js"></script>
+  <script type="module" src="/static/js/main.js?v=20260329a"></script>
 </body>
 </html>

@@ -1,16 +1,16 @@
-import { callControlCommand } from "/static/js/control-api.js";
-import { createLogStore } from "/static/js/log-store.js";
+import { callControlCommand } from "/static/js/control-api.js?v=20260329a";
+import { createLogStore } from "/static/js/log-store.js?v=20260329a";
 import {
   appendChat,
   appendLog,
   clearLogs,
+  ensureChatBody,
   nowText,
   queryDom,
   renderStatus,
-  setBusy,
   setWsStatus,
-} from "/static/js/dom-view.js";
-import { createWsChatClient } from "/static/js/ws-chat.js";
+} from "/static/js/dom-view.js?v=20260329a";
+import { createWsChatClient } from "/static/js/ws-chat.js?v=20260329a";
 
 const LOG_LIMIT = 200;
 const WS_ENDPOINT = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/chat`;
@@ -18,7 +18,6 @@ const WS_ENDPOINT = `${window.location.protocol === "https:" ? "wss" : "ws"}://$
 const dom = queryDom();
 const logStore = createLogStore(LOG_LIMIT);
 const pendingAssistantByRequest = new Map();
-let wsConnectionId = "";
 
 function makeRequestId() {
   if (window.crypto && typeof window.crypto.randomUUID === "function") {
@@ -27,150 +26,191 @@ function makeRequestId() {
   return `req-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
-function writeLog(entry) {
+function appendControlLog(command, ok, message, elapsedMs) {
+  const entry = {
+    at: nowText(),
+    command,
+    elapsedMs,
+    ok,
+    message,
+  };
   logStore.prepend(entry);
   appendLog(dom, entry, LOG_LIMIT);
 }
 
-function appendControlLog(command, ok, message, elapsedMs) {
-  writeLog({
-    at: nowText(),
-    command: command,
-    elapsedMs: elapsedMs,
-    ok: ok,
-    message: message,
-  });
-}
-
-function updateAssistantDelta(requestId, delta) {
-  const target = pendingAssistantByRequest.get(requestId);
-  if (!target) {
-    const created = appendChat(dom, "assistant", delta, requestId);
-    pendingAssistantByRequest.set(requestId, created);
-    return;
-  }
-  const body = target.querySelector(".chat-body");
-  body.textContent += delta;
-  dom.chatListEl.scrollTop = dom.chatListEl.scrollHeight;
-}
-
-function markAssistantDone(requestId) {
-  pendingAssistantByRequest.delete(requestId);
-}
-
-async function sendCommand(command, opts) {
-  const options = opts || {};
-  const trimmed = (command || "").trim();
-  if (!trimmed) {
-    appendControlLog("(empty)", false, "Command is empty", 0);
-    return;
+function ensureAssistantEntry(requestId) {
+  const key = String(requestId || "").trim();
+  if (!key) {
+    return {
+      item: appendChat(dom, "assistant", "", ""),
+      body: null,
+    };
   }
 
-  setBusy(dom, true);
-  try {
-    const result = await callControlCommand(trimmed);
-    appendControlLog(trimmed, result.ok, result.message, result.elapsedMs);
-
-    if (trimmed === "status") {
-      renderStatus(dom, result.message);
+  const existing = pendingAssistantByRequest.get(key);
+  if (existing) {
+    const existingBody = ensureChatBody(existing);
+    if (existingBody) {
+      return { item: existing, body: existingBody };
     }
-    if (options.refreshStatus !== false && trimmed !== "status" && trimmed !== "stop") {
-      await sendCommand("status", { refreshStatus: false });
-    }
-  } catch (error) {
-    appendControlLog(trimmed, false, `Network error: ${error instanceof Error ? error.message : String(error)}`, 0);
-  } finally {
-    setBusy(dom, false);
   }
+
+  const created = appendChat(dom, "assistant", "", key);
+  pendingAssistantByRequest.set(key, created);
+  return {
+    item: created,
+    body: ensureChatBody(created),
+  };
 }
 
-function connectWs() {
-  wsClient.connect();
-}
-
-function disconnectWs() {
-  wsClient.disconnect();
-}
-
-function sendChatMessage(content) {
-  const text = (content || "").trim();
+function appendAssistantText(requestId, content) {
+  const text = String(content || "");
   if (!text) {
     return;
   }
-  const requestId = makeRequestId();
-  const sent = wsClient.sendUserMessage({ requestId: requestId, text: text });
-  if (!sent) {
-    appendControlLog("ws_send", false, "websocket is not connected", 0);
+
+  const entry = ensureAssistantEntry(requestId);
+  const body = entry.body || ensureChatBody(entry.item);
+  if (!body) {
+    appendControlLog("ws:render", false, "助手消息容器不存在", 0);
     return;
   }
+
+  body.textContent += text;
+  dom.chatListEl.scrollTop = dom.chatListEl.scrollHeight;
+}
+
+function appendAssistantError(requestId, message) {
+  const text = `错误：${String(message || "未知错误")}`;
+  const key = String(requestId || "").trim();
+  if (!key) {
+    appendChat(dom, "assistant", text, "");
+    return;
+  }
+
+  const entry = ensureAssistantEntry(key);
+  const body = entry.body || ensureChatBody(entry.item);
+  if (!body) {
+    appendChat(dom, "assistant", text, key);
+    return;
+  }
+
+  body.textContent = body.textContent ? `${body.textContent}\n${text}` : text;
+  dom.chatListEl.scrollTop = dom.chatListEl.scrollHeight;
+}
+
+function clearPendingAssistant(requestId) {
+  const key = String(requestId || "").trim();
+  if (key) {
+    pendingAssistantByRequest.delete(key);
+  }
+}
+
+async function refreshServiceStatus() {
+  try {
+    const result = await callControlCommand("status");
+    renderStatus(dom, result.message);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    renderStatus(dom, `状态获取失败：${message}`);
+    appendControlLog("status", false, `网络错误：${message}`, 0);
+  }
+}
+
+function sendChatMessage(content) {
+  const text = String(content || "").trim();
+  if (!text) {
+    return;
+  }
+
+  const requestId = makeRequestId();
+  const sent = wsClient.sendUserMessage({ requestId, text });
+  if (!sent) {
+    appendControlLog("ws:send", false, "WebSocket 未连接", 0);
+    return;
+  }
+
   appendChat(dom, "user", text, requestId);
+}
+
+function handleSystemMessage(msg) {
+  const eventName = String(msg && msg.event ? msg.event : "");
+  const detail = msg && msg.detail ? msg.detail : {};
+
+  if (eventName === "connected" && detail.session_id) {
+    dom.wsConnectionIdEl.textContent = String(detail.session_id);
+    appendControlLog("ws:connected", true, JSON.stringify(detail), 0);
+    return;
+  }
+
+  if (eventName === "queued") {
+    appendControlLog("ws:queued", true, JSON.stringify(detail), 0);
+    return;
+  }
+
+  if (eventName === "processing") {
+    appendControlLog("ws:processing", true, JSON.stringify(detail), 0);
+    return;
+  }
+
+  if (eventName === "gateway" && detail.request_id && detail.message) {
+    appendAssistantText(String(detail.request_id), String(detail.message));
+    appendControlLog("ws:gateway", true, JSON.stringify(detail), 0);
+    return;
+  }
+
+  appendControlLog(`ws:${eventName || "system"}`, true, JSON.stringify(detail), 0);
 }
 
 const wsClient = createWsChatClient({
   endpoint: WS_ENDPOINT,
+  onAck(msg) {
+    if (msg && msg.request_id) {
+      appendControlLog("ws:ack", true, `请求已接收：${String(msg.request_id)}`, 0);
+    }
+  },
   onStatus(state) {
     setWsStatus(dom, state);
   },
   onConnected() {
-    appendControlLog("ws_connect", true, `connected: ${WS_ENDPOINT}`, 0);
+    appendControlLog("ws:connect", true, `已连接：${WS_ENDPOINT}`, 0);
   },
   onDisconnected() {
-    wsConnectionId = "";
     dom.wsConnectionIdEl.textContent = "-";
   },
   onSystem(msg) {
-    const eventName = String(msg.event || "");
-    if (eventName === "connected" && msg.detail && msg.detail.session_id) {
-      wsConnectionId = String(msg.detail.session_id);
-      dom.wsConnectionIdEl.textContent = wsConnectionId;
-    }
-    appendControlLog(`ws:${eventName || "system"}`, true, JSON.stringify(msg.detail || {}), 0);
+    handleSystemMessage(msg);
   },
   onDelta(msg) {
-    const requestId = msg.request_id ? String(msg.request_id) : "";
-    updateAssistantDelta(requestId, String(msg.content || ""));
+    appendAssistantText(String(msg && msg.request_id ? msg.request_id : ""), String(msg && msg.content ? msg.content : ""));
   },
   onDone(msg) {
-    const requestId = msg.request_id ? String(msg.request_id) : "";
-    markAssistantDone(requestId);
+    clearPendingAssistant(String(msg && msg.request_id ? msg.request_id : ""));
   },
   onError(msg) {
-    const requestId = msg.request_id ? String(msg.request_id) : "";
-    const message = String(msg.message || "unknown error");
-    appendChat(dom, "assistant", `ERROR: ${message}`, requestId);
-    markAssistantDone(requestId);
+    const requestId = String(msg && msg.request_id ? msg.request_id : "");
+    const message = String(msg && msg.message ? msg.message : "未知错误");
+    appendAssistantError(requestId, message);
+    clearPendingAssistant(requestId);
     appendControlLog("ws:error", false, message, 0);
   },
 });
 
 function bindEvents() {
-  dom.commandButtons.forEach((button) => {
-    button.addEventListener("click", async () => {
-      await sendCommand(button.dataset.command || "");
-    });
-  });
-
-  dom.customFormEl.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const command = dom.customInputEl.value.trim();
-    dom.customInputEl.value = "";
-    await sendCommand(command);
-  });
-
   dom.clearLogBtnEl.addEventListener("click", () => {
     logStore.clear();
     clearLogs(dom);
   });
 
   dom.wsConnectBtnEl.addEventListener("click", () => {
-    connectWs();
+    wsClient.connect();
   });
 
   dom.wsDisconnectBtnEl.addEventListener("click", () => {
-    disconnectWs();
+    wsClient.disconnect();
   });
 
-  dom.chatFormEl.addEventListener("submit", (event) => {
+  dom.chatFormEl.addEventListener("submit", event => {
     event.preventDefault();
     const text = dom.chatInputEl.value;
     dom.chatInputEl.value = "";
@@ -179,12 +219,12 @@ function bindEvents() {
 }
 
 function start() {
-  renderStatus(dom, "-");
+  renderStatus(dom, "加载中...");
   setWsStatus(dom, "offline");
   dom.wsEndpointEl.textContent = WS_ENDPOINT;
   bindEvents();
-  sendCommand("status");
-  connectWs();
+  refreshServiceStatus();
+  wsClient.connect();
 }
 
 start();

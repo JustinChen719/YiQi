@@ -4,11 +4,7 @@ export function queryDom() {
     statusMessageEl: document.getElementById("statusMessage"),
     statusUpdatedAtEl: document.getElementById("statusUpdatedAt"),
     logListEl: document.getElementById("logList"),
-    customFormEl: document.getElementById("customCommandForm"),
-    customInputEl: document.getElementById("customCommandInput"),
-    sendCustomCommandBtnEl: document.getElementById("sendCustomCommandBtn"),
     clearLogBtnEl: document.getElementById("clearLogBtn"),
-    commandButtons: Array.from(document.querySelectorAll("button[data-command]")),
     wsStatusBadgeEl: document.getElementById("wsStatusBadge"),
     wsEndpointEl: document.getElementById("wsEndpoint"),
     wsConnectionIdEl: document.getElementById("wsConnectionId"),
@@ -22,25 +18,23 @@ export function queryDom() {
 }
 
 export function nowText() {
-  return new Date().toLocaleString();
-}
-
-export function setBusy(dom, isBusy) {
-  dom.commandButtons.forEach((button) => {
-    button.disabled = isBusy;
-  });
-  dom.customInputEl.disabled = isBusy;
-  dom.sendCustomCommandBtnEl.disabled = isBusy;
+  return new Date().toLocaleString("zh-CN", { hour12: false });
 }
 
 export function setWsStatus(dom, state) {
-  dom.wsStatusBadgeEl.textContent = state;
+  const labelMap = {
+    offline: "离线",
+    connecting: "连接中",
+    online: "在线",
+  };
+  dom.wsStatusBadgeEl.textContent = labelMap[state] || state;
   dom.wsStatusBadgeEl.className = `badge ${state}`;
 }
 
 export function renderStatus(dom, message) {
-  dom.serviceEndpointEl.textContent = window.location.origin;
-  dom.statusMessageEl.textContent = message || "-";
+  const parsed = parseStatusMessage(message);
+  dom.serviceEndpointEl.textContent = parsed.httpUrl || window.location.origin;
+  dom.statusMessageEl.textContent = parsed.summary;
   dom.statusUpdatedAtEl.textContent = nowText();
 }
 
@@ -58,7 +52,7 @@ export function appendLog(dom, entry, maxEntries) {
 
   const message = document.createElement("pre");
   message.className = "log-item-message";
-  message.textContent = `${entry.ok ? "OK" : "ERROR"}: ${entry.message}`;
+  message.textContent = `${entry.ok ? "成功" : "错误"}：${entry.message}`;
   item.appendChild(message);
 
   dom.logListEl.prepend(item);
@@ -78,17 +72,82 @@ export function appendChat(dom, role, content, requestId) {
     item.dataset.requestId = requestId;
   }
 
+  const bubble = document.createElement("article");
+  bubble.className = "chat-bubble";
+
   const meta = document.createElement("div");
   meta.className = "chat-meta";
-  meta.textContent = `${role} · ${nowText()}`;
-  item.appendChild(meta);
+  meta.textContent = `${roleLabel(role)} · ${nowText()}`;
+  bubble.appendChild(meta);
 
   const body = document.createElement("pre");
   body.className = "chat-body";
   body.textContent = content || "";
-  item.appendChild(body);
+  bubble.appendChild(body);
+
+  item.appendChild(bubble);
 
   dom.chatListEl.appendChild(item);
   dom.chatListEl.scrollTop = dom.chatListEl.scrollHeight;
   return item;
+}
+
+export function ensureChatBody(item) {
+  if (!item) {
+    return null;
+  }
+  let body = item.querySelector(".chat-body");
+  if (body) {
+    return body;
+  }
+  const bubble = item.querySelector(".chat-bubble") || item;
+  body = document.createElement("pre");
+  body.className = "chat-body";
+  bubble.appendChild(body);
+  return body;
+}
+
+function roleLabel(role) {
+  if (role === "user") {
+    return "你";
+  }
+  if (role === "assistant") {
+    return "YiQi";
+  }
+  return role || "消息";
+}
+
+function parseStatusMessage(message) {
+  const text = String(message || "").trim();
+  if (!text) {
+    return { httpUrl: "", summary: "-" };
+  }
+
+  const detailMap = {};
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("-")) {
+      continue;
+    }
+    const content = trimmed.slice(1).trim();
+    const separatorIndex = content.indexOf(":");
+    if (separatorIndex <= 0) {
+      continue;
+    }
+    const key = content.slice(0, separatorIndex).trim();
+    const value = content.slice(separatorIndex + 1).trim();
+    detailMap[key] = value;
+  }
+
+  const httpUrl = detailMap.http_url || "";
+  const statusLabel = detailMap.process_running === "True" ? "运行中" : "未运行";
+  const portLabel = detailMap.port ? `端口 ${detailMap.port}` : "";
+  const uptimeLabel = detailMap.uptime ? `已运行 ${detailMap.uptime}` : "";
+  const pidLabel = detailMap.pid ? `PID ${detailMap.pid}` : "";
+  const summaryParts = [statusLabel, portLabel, uptimeLabel, pidLabel].filter(Boolean);
+
+  return {
+    httpUrl,
+    summary: summaryParts.length > 0 ? summaryParts.join(" · ") : text,
+  };
 }

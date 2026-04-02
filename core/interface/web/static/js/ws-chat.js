@@ -1,5 +1,6 @@
 export function createWsChatClient(options) {
   const endpoint = options.endpoint;
+  const onAck = options.onAck || (() => {});
   const onStatus = options.onStatus;
   const onConnected = options.onConnected;
   const onDisconnected = options.onDisconnected;
@@ -28,17 +29,35 @@ export function createWsChatClient(options) {
     }
     manualClose = false;
     onStatus("connecting");
-    ws = new WebSocket(endpoint);
+    const socket = new WebSocket(endpoint);
+    ws = socket;
 
-    ws.onopen = () => {
+    socket.onopen = () => {
+      if (ws !== socket) {
+        return;
+      }
       onStatus("online");
       onConnected();
     };
 
-    ws.onmessage = (event) => {
+    socket.onmessage = (event) => {
+      if (ws !== socket) {
+        return;
+      }
+      let msg = null;
       try {
-        const msg = JSON.parse(event.data);
-        const msgType = String(msg.type || "");
+        msg = JSON.parse(event.data);
+      } catch (error) {
+        onError({ message: `invalid ws payload: ${String(error)}` });
+        return;
+      }
+
+      try {
+        const msgType = String(msg && msg.type ? msg.type : "");
+        if (msgType === "ack") {
+          onAck(msg);
+          return;
+        }
         if (msgType === "system") {
           onSystem(msg);
           return;
@@ -55,19 +74,32 @@ export function createWsChatClient(options) {
           onError(msg);
           return;
         }
+        onError({
+          request_id: msg && msg.request_id ? msg.request_id : "",
+          message: `unsupported ws payload type: ${msgType || "(empty)"}`,
+        });
       } catch (error) {
-        onError({ message: `invalid ws payload: ${String(error)}` });
+        onError({
+          request_id: msg && msg.request_id ? msg.request_id : "",
+          message: `ws handler failed: ${String(error)}`,
+        });
       }
     };
 
-    ws.onclose = () => {
+    socket.onclose = () => {
+      if (ws !== socket) {
+        return;
+      }
       ws = null;
       onStatus("offline");
       onDisconnected();
       scheduleReconnect();
     };
 
-    ws.onerror = () => {
+    socket.onerror = () => {
+      if (ws !== socket) {
+        return;
+      }
       onStatus("offline");
     };
   }
@@ -78,12 +110,16 @@ export function createWsChatClient(options) {
       window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
-    if (ws) {
-      ws.close();
-      ws = null;
+    if (!ws) {
+      onStatus("offline");
+      onDisconnected();
+      return;
     }
+    const socket = ws;
+    ws = null;
     onStatus("offline");
     onDisconnected();
+    socket.close();
   }
 
   function sendUserMessage(payload) {
