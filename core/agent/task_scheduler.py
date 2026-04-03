@@ -93,7 +93,7 @@ class TaskScheduler:
         logger.debug(f"[{group_name}] wait complete")
 
     def shutdown(self) -> None:
-        self._executor.shutdown(wait=False, cancel_futures=False)
+        self._executor.shutdown(wait=True, cancel_futures=False)
 
     def _run_task(
         self,

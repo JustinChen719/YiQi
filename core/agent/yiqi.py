@@ -1,5 +1,6 @@
+from threading import Lock
+
 from core.utils import logger
-from core.configs import config
 from core.agent.chat_module import ChatModule
 from core.agent.context_module import ContextModule
 from core.model.factory import ModelFactory
@@ -10,27 +11,21 @@ from core.schemas.config import Config
 
 
 class YiQi:
-    _instance = None
+    def __init__(self, config_snapshot: Config) -> None:
+        self._lifecycle_lock = Lock()
+        self._task_scheduler: TaskScheduler | None = None
+        self._build(config_snapshot)
 
-    def __new__(cls, *args, **kwargs):
-        if cls._instance is None:
-            cls._instance = super(YiQi, cls).__new__(cls)
-        return cls._instance
+    def reload(self, config_snapshot: Config) -> None:
+        with self._lifecycle_lock:
+            if self._task_scheduler is not None:
+                self._task_scheduler.wait(group_name=TaskGroupName.CONTEXT)
+            self._build(config_snapshot)
 
-    @classmethod
-    def load(cls) -> "YiQi":
-        assistant = cls()
-        assistant._build(config.get_snapshot())
-        return assistant
-
-    def reload(self):
-        config.reload()
-        self._build(config.get_snapshot())
-
-    def _build(self, config_snapshot: Config):
+    def _build(self, config_snapshot: Config) -> None:
         logger.info(f"Loading YiQi agent {config_snapshot.yiqi.agent_name}")
 
-        if hasattr(self, "_task_scheduler"):
+        if self._task_scheduler is not None:
             self._task_scheduler.shutdown()
         self._task_scheduler = TaskScheduler(max_workers=config_snapshot.runtime.task_scheduler_max_workers)
 
@@ -65,24 +60,26 @@ class YiQi:
         self,
         user_input: str,
     ):
-        self.context_module.add_message(role="user", content=user_input)
+        with self._lifecycle_lock:
+            self.context_module.add_message(role="user", content=user_input)
 
-        try:
-            context_text = self.context_module.get_context(user_input=user_input)
+            try:
+                context_text = self.context_module.get_context(user_input=user_input)
 
-            response_content: str = ""
-            for chunk in self.chat_module.chat(context_text):
-                if chunk.choices and chunk.choices[0].delta.content:
-                    delta = chunk.choices[0].delta.content
-                    response_content += delta
-                    yield delta
+                response_content: str = ""
+                for chunk in self.chat_module.chat(context_text):
+                    if chunk.choices and chunk.choices[0].delta.content:
+                        delta = chunk.choices[0].delta.content
+                        response_content += delta
+                        yield delta
 
-            self.context_module.add_message(role="assistant", content=response_content)
-        except Exception:
-            self.context_module.rollback_message(role="user")
-            raise
-        finally:
-            self._task_scheduler.wait(group_name=TaskGroupName.CONTEXT)
+                self.context_module.add_message(role="assistant", content=response_content)
+            except Exception:
+                self.context_module.rollback_message(role="user")
+                raise
+            finally:
+                if self._task_scheduler is not None:
+                    self._task_scheduler.wait(group_name=TaskGroupName.CONTEXT)
 
     def print_usage(self):
         """

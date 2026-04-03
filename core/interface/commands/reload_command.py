@@ -1,3 +1,4 @@
+from core.configs import config
 from core.interface.commands.base import BaseCommand, CommandRuntime
 
 
@@ -6,7 +7,8 @@ class ReloadCommand(BaseCommand):
     intro = "重载 Agent 配置"
 
     def execute(self, args: list[str], runtime: CommandRuntime) -> str:
-        runtime.agent.reload()
+        config.reload()
+        runtime.agent.reload(config.get_snapshot())
         lines: list[str] = [
             "Reload",
             "- status: ok",
