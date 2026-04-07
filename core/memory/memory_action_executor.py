@@ -1,11 +1,11 @@
 from qdrant_client.models import PointStruct
 
 from core.schemas.neo4j import EntityType
-from core.utils import logger
-from core.schemas.memory import Action, ActionType
+from core.schemas.memory import Action, ActionType, Fact
 from core.memory.backends.qdrant import VectorStore
 from core.memory.backends.neo4j import GraphStore
 from core.model import EmbeddingModel
+from core.utils import logger
 
 
 class MemoryActionExecutor:
@@ -23,7 +23,7 @@ class MemoryActionExecutor:
         self.fact_collection_name = fact_collection_name
         self.entity_collection_name = entity_collection_name
 
-    def execute(self, actions: list[Action]):
+    def execute(self, actions: list[Action]) -> None:
         """
         执行记忆更新操作
         """
@@ -44,7 +44,14 @@ class MemoryActionExecutor:
             except Exception as e:
                 logger.error(f"Error updating memory action {action}: {e}")
 
-    def _handle_add_action(self, action: Action):
+    def _handle_add_action(self, action: Action) -> None:
+        if not action.fact.strip() or not action.entity_a.strip() or not action.entity_b.strip():
+            raise ValueError(f"Fact and entity names must be non-empty for action {action}")
+        embeddings = self._embedding_model.generate([action.fact, action.entity_a, action.entity_b])
+        fact_embedding = embeddings[0]
+        entity_a_embedding = embeddings[1]
+        entity_b_embedding = embeddings[2]
+
         # 创建图节点、边
         neo4j_result = self._graph_store.create_fact(
             fact=action.fact,
@@ -57,8 +64,6 @@ class MemoryActionExecutor:
         if not neo4j_result:
             raise RuntimeError(f"Failed to create fact {action.fact}")
 
-        # 创建fact向量
-        fact_embedding = self._embedding_model.generate([action.fact])[0]
         qdrant_result = self._vector_store.upsert_points(
             collection_name=self.fact_collection_name,
             points=[
@@ -77,18 +82,47 @@ class MemoryActionExecutor:
             entity_id=neo4j_result.entity_a_id,
             entity_name=action.entity_a,
             entity_type=action.entity_a_type,
+            entity_embedding=entity_a_embedding,
         )
         self._upsert_entity_vector(
             entity_id=neo4j_result.entity_b_id,
             entity_name=action.entity_b,
             entity_type=action.entity_b_type,
+            entity_embedding=entity_b_embedding,
         )
 
-    def _handle_update_action(self, action: Action):
-        # 更新图节点、边
+    def _handle_update_action(self, action: Action) -> None:
         if not action.fact_id:
             raise ValueError(f"Fact ID is required for update action {action}")
-        self._graph_store.update_fact(
+        if not action.fact.strip() or not action.entity_a.strip() or not action.entity_b.strip():
+            raise ValueError(f"Fact and entity names must be non-empty for action {action}")
+
+        existing_facts = self._graph_store.search_by_fact_ids([action.fact_id])
+        existing_fact = existing_facts[0] if existing_facts else None
+        if existing_fact is None:
+            raise RuntimeError(f"Failed to load existing fact {action.fact_id} for update action {action}")
+
+        if not self._is_same_edge(existing_fact, action):
+            self._handle_delete_action(
+                Action(
+                    type=ActionType.DELETE,
+                    fact_id=existing_fact.id,
+                    fact_type=existing_fact.fact_type,
+                    entity_a=existing_fact.entity_a.name,
+                    entity_a_type=existing_fact.entity_a.type,
+                    entity_b=existing_fact.entity_b.name,
+                    entity_b_type=existing_fact.entity_b.type,
+                    fact=existing_fact.fact,
+                    old_fact=existing_fact.fact,
+                )
+            )
+            self._handle_add_action(action)
+            return
+
+        fact_embedding = self._embedding_model.generate([action.fact])[0]
+
+        # 更新图节点、边
+        neo4j_result = self._graph_store.update_fact(
             fact_id=action.fact_id,
             fact=action.fact,
             fact_type=action.fact_type,
@@ -97,14 +131,14 @@ class MemoryActionExecutor:
             entity_b=action.entity_b,
             entity_b_type=action.entity_b_type,
         )
+        if not neo4j_result:
+            raise RuntimeError(f"Failed to update fact {action.fact}")
 
-        # 更新向量
-        fact_embedding = self._embedding_model.generate([action.fact])[0]
         qdrant_result = self._vector_store.upsert_points(
             collection_name=self.fact_collection_name,
             points=[
                 PointStruct(
-                    id=action.fact_id,
+                    id=neo4j_result.fact_id,
                     vector=fact_embedding,
                     payload={"fact": action.fact},
                 )
@@ -113,11 +147,11 @@ class MemoryActionExecutor:
         if not qdrant_result:
             raise RuntimeError(f"Failed to upsert fact {action.fact} to Qdrant")
 
-    def _handle_delete_action(self, action: Action):
+    def _handle_delete_action(self, action: Action) -> None:
         # 删除图节点、边
         if not action.fact_id:
             raise ValueError(f"Fact ID is required for delete action {action}")
-        self._graph_store.delete_fact(
+        neo4j_result = self._graph_store.delete_fact(
             fact_id=action.fact_id,
             fact_type=action.fact_type,
             entity_a=action.entity_a,
@@ -125,17 +159,24 @@ class MemoryActionExecutor:
             entity_b=action.entity_b,
             entity_b_type=action.entity_b_type,
         )
+        if not neo4j_result:
+            raise RuntimeError(f"Failed to delete fact {action.fact}")
 
         # 删除fact向量
         qdrant_result = self._vector_store.delete_points(
             collection_name=self.fact_collection_name,
-            points_selector=[action.fact_id],
+            points_selector=[neo4j_result.fact_id],
         )
         if not qdrant_result:
             raise RuntimeError(f"Failed to delete fact {action.fact} from Qdrant")
 
-    def _upsert_entity_vector(self, entity_id: str, entity_name: str, entity_type: EntityType):
-        entity_embedding = self._embedding_model.generate([entity_name])[0]
+    def _upsert_entity_vector(
+        self,
+        entity_id: str,
+        entity_name: str,
+        entity_type: EntityType,
+        entity_embedding: list[float],
+    ) -> None:
         qdrant_result = self._vector_store.upsert_points(
             collection_name=self.entity_collection_name,
             points=[
@@ -151,3 +192,13 @@ class MemoryActionExecutor:
         )
         if not qdrant_result:
             raise RuntimeError(f"Failed to upsert entity {entity_name} to Qdrant")
+
+    @staticmethod
+    def _is_same_edge(existing_fact: Fact, action: Action) -> bool:
+        return (
+            existing_fact.fact_type == action.fact_type
+            and existing_fact.entity_a.name == action.entity_a
+            and existing_fact.entity_a.type == action.entity_a_type
+            and existing_fact.entity_b.name == action.entity_b
+            and existing_fact.entity_b.type == action.entity_b_type
+        )

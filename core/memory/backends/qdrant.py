@@ -1,6 +1,6 @@
 from qdrant_client import QdrantClient
 from qdrant_client.conversions.common_types import PointId
-from qdrant_client.models import Filter, ScoredPoint, VectorParams, Distance, PointStruct
+from qdrant_client.models import Distance, Filter, PointStruct, VectorParams
 
 from core.utils.logger import logger
 from core.schemas.config import QdrantConfig
@@ -31,29 +31,39 @@ class VectorStore:
         Args:
             collection_name (str): 集合名称。
         """
-        if self._client.collection_exists(collection_name=collection_name):
+        normalized_collection_name = collection_name.strip()
+        if not normalized_collection_name:
+            logger.warning("[Create Collection] Empty collection name")
+            return
+
+        if self._client.collection_exists(collection_name=normalized_collection_name):
             logger.warning(f"[Create Collection] Collection already exists: name={collection_name}")
             return
 
         self._client.create_collection(
-            collection_name=collection_name,
+            collection_name=normalized_collection_name,
             vectors_config=VectorParams(size=self._vector_size, distance=Distance.COSINE),
         )
-        logger.debug(f"[Create Collection] Success: name={collection_name}, vector_size={self._vector_size}")
+        logger.debug(f"[Create Collection] Success: name={normalized_collection_name}, vector_size={self._vector_size}")
 
-    def delete_collection(self, collection_name: str):
+    def delete_collection(self, collection_name: str) -> None:
         """
         删除向量集合（若不存在则跳过）。
 
         Args:
             collection_name (str): 集合名称。
         """
-        if not self._client.collection_exists(collection_name=collection_name):
+        normalized_collection_name = collection_name.strip()
+        if not normalized_collection_name:
+            logger.warning("[Delete Collection] Empty collection name")
+            return
+
+        if not self._client.collection_exists(collection_name=normalized_collection_name):
             logger.warning(f"[Delete Collection] Collection does not exist: name={collection_name}")
             return
 
-        self._client.delete_collection(collection_name=collection_name)
-        logger.debug(f"[Delete Collection] Success: name={collection_name}")
+        self._client.delete_collection(collection_name=normalized_collection_name)
+        logger.debug(f"[Delete Collection] Success: name={normalized_collection_name}")
 
     def upsert_points(
         self,
@@ -70,20 +80,24 @@ class VectorStore:
         Returns:
             bool: 写入是否成功。
         """
+        normalized_collection_name = collection_name.strip()
+        if not normalized_collection_name:
+            logger.warning("[Upsert Points] Empty collection name")
+            return False
         if not points:
             logger.warning(f"[Upsert Points] No points provided: collection={collection_name}")
             return False
 
         try:
-            result = self._client.upsert(collection_name=collection_name, points=points)
+            result = self._client.upsert(collection_name=normalized_collection_name, points=points)
             if result.status != "completed":
-                logger.error(f"[Upsert Points] Failed: collection={collection_name}, status={result.status}")
+                logger.error(f"[Upsert Points] Failed: collection={normalized_collection_name}, status={result.status}")
                 return False
 
-            logger.debug(f"[Upsert Points] Success: collection={collection_name}, count={len(points)}")
+            logger.debug(f"[Upsert Points] Success: collection={normalized_collection_name}, count={len(points)}")
             return True
         except Exception as e:
-            logger.error(f"[Upsert Points] Exception: collection={collection_name}, error={e}")
+            logger.error(f"[Upsert Points] Exception: collection={normalized_collection_name}, error={e}")
             return False
 
     def delete_points(
@@ -101,20 +115,26 @@ class VectorStore:
         Returns:
             bool: 删除是否成功。
         """
+        normalized_collection_name = collection_name.strip()
+        if not normalized_collection_name:
+            logger.warning("[Delete Points] Empty collection name")
+            return False
         if not points_selector:
             logger.warning(f"[Delete Points] No selector provided: collection={collection_name}")
             return False
 
         try:
-            result = self._client.delete(collection_name=collection_name, points_selector=points_selector)
+            result = self._client.delete(collection_name=normalized_collection_name, points_selector=points_selector)
             if result.status != "completed":
-                logger.error(f"[Delete Points] Failed: collection={collection_name}, status={result.status}")
+                logger.error(f"[Delete Points] Failed: collection={normalized_collection_name}, status={result.status}")
                 return False
 
-            logger.debug(f"[Delete Points] Success: collection={collection_name}, selector_size={len(points_selector)}")
+            logger.debug(
+                f"[Delete Points] Success: collection={normalized_collection_name}, selector_size={len(points_selector)}"
+            )
             return True
         except Exception as e:
-            logger.error(f"[Delete Points] Exception: collection={collection_name}, error={e}")
+            logger.error(f"[Delete Points] Exception: collection={normalized_collection_name}, error={e}")
             return False
 
     def search(
@@ -138,27 +158,39 @@ class VectorStore:
         Returns:
             list[Entity]: 检索到的实体列表；失败时返回空列表。
         """
+        normalized_collection_name = collection_name.strip()
+        if not normalized_collection_name:
+            logger.warning("[Search] Empty collection name")
+            return []
+        if not query_vector:
+            logger.warning(f"[Search] Empty query vector: collection={normalized_collection_name}")
+            return []
+
         try:
             response = self._client.query_points(
-                collection_name=collection_name,
+                collection_name=normalized_collection_name,
                 query=query_vector,
                 query_filter=filter,
-                limit=limit,
+                limit=max(1, limit),
                 score_threshold=score_threshold,
             )
-            results = [
-                Entity(
-                    id=str(point.id),
-                    name=point.payload["name"],
-                    type=point.payload["type"],
-                )
-                for point in response.points
-                if point.payload is not None
-            ]
-            # logger.debug(f"[Search] Success: collection={collection_name}, results_count={len(results)}")
+            results: list[Entity] = []
+            for point in response.points:
+                if point.payload is None:
+                    continue
+                try:
+                    results.append(
+                        Entity(
+                            id=str(point.id),
+                            name=point.payload["name"],
+                            type=point.payload["type"],
+                        )
+                    )
+                except Exception as e:
+                    logger.error(f"[Search] Error parsing point payload: collection={normalized_collection_name}, error={e}")
             return results
         except Exception as e:
-            logger.error(f"[Search] Exception: collection={collection_name}, error={e}")
+            logger.error(f"[Search] Exception: collection={normalized_collection_name}, error={e}")
             return []
 
     def search_ids(
@@ -182,15 +214,23 @@ class VectorStore:
         Returns:
             list[str]: 检索到的点 ID 列表；失败时返回空列表。
         """
+        normalized_collection_name = collection_name.strip()
+        if not normalized_collection_name:
+            logger.warning("[Search IDs] Empty collection name")
+            return []
+        if not query_vector:
+            logger.warning(f"[Search IDs] Empty query vector: collection={normalized_collection_name}")
+            return []
+
         try:
             response = self._client.query_points(
-                collection_name=collection_name,
+                collection_name=normalized_collection_name,
                 query=query_vector,
                 query_filter=filter,
-                limit=limit,
+                limit=max(1, limit),
                 score_threshold=score_threshold,
             )
             return [str(point.id) for point in response.points]
         except Exception as e:
-            logger.error(f"[Search IDs] Exception: collection={collection_name}, error={e}")
+            logger.error(f"[Search IDs] Exception: collection={normalized_collection_name}, error={e}")
             return []

@@ -9,7 +9,7 @@ from core.schemas.neo4j import NEO4JResult, EntityType, FactType
 
 
 class GraphStore:
-    def __init__(self, neo4j_config: Neo4jConfig):
+    def __init__(self, neo4j_config: Neo4jConfig) -> None:
         try:
             self._driver = GraphDatabase.driver(
                 neo4j_config.uri,
@@ -57,6 +57,12 @@ class GraphStore:
         Returns:
             NEO4JResult | None: 包含新创建的事实ID、实体A ID和实体B ID的结果，或None表示失败。
         """
+        normalized_fact = fact.strip()
+        normalized_entity_a = entity_a.strip()
+        normalized_entity_b = entity_b.strip()
+        if not normalized_fact or not normalized_entity_a or not normalized_entity_b:
+            logger.warning("[Create Fact] Empty fact or entity name")
+            return None
 
         cypher = f"""
         MERGE (a:`{entity_a_type.value}` {{entity: $entity_a}})
@@ -72,13 +78,16 @@ class GraphStore:
                b.id as entity_b_id
         """
 
+        entity_a_id = self._generate_entity_id(entity_a_type, entity_a)
+        entity_b_id = self._generate_entity_id(entity_b_type, entity_b)
+        fact_id = self._generate_fact_id(fact_type, entity_a_id, entity_b_id)
         parameters = {
-            "fact_id": self._generate_fact_id(fact_type, fact),
-            "entity_a": entity_a,
-            "entity_a_id": self._generate_entity_id(entity_a_type, entity_a),
-            "entity_b": entity_b,
-            "entity_b_id": self._generate_entity_id(entity_b_type, entity_b),
-            "fact": fact,
+            "fact_id": fact_id,
+            "entity_a": normalized_entity_a,
+            "entity_a_id": entity_a_id,
+            "entity_b": normalized_entity_b,
+            "entity_b_id": entity_b_id,
+            "fact": normalized_fact,
             "update_time": int(datetime.now().timestamp()),
         }
 
@@ -124,6 +133,14 @@ class GraphStore:
         Returns:
             NEO4JResult | None: 包含更新后的事实ID、实体A ID和实体B ID的结果，或None表示失败。
         """
+        normalized_fact_id = fact_id.strip()
+        normalized_fact = fact.strip()
+        normalized_entity_a = entity_a.strip()
+        normalized_entity_b = entity_b.strip()
+        if not normalized_fact_id or not normalized_fact or not normalized_entity_a or not normalized_entity_b:
+            logger.warning("[Update Fact] Empty fact_id, fact, or entity name")
+            return None
+
         cypher = f"""
         MATCH (a:`{entity_a_type.value}` {{entity: $entity_a}})-[r:`{fact_type.value}`]->(b:`{entity_b_type.value}` {{entity: $entity_b}})
         WHERE r.id = $id
@@ -135,10 +152,10 @@ class GraphStore:
         """
 
         parameters = {
-            "id": fact_id,
-            "entity_a": entity_a,
-            "entity_b": entity_b,
-            "fact": fact,
+            "id": normalized_fact_id,
+            "entity_a": normalized_entity_a,
+            "entity_b": normalized_entity_b,
+            "fact": normalized_fact,
             "update_time": int(datetime.now().timestamp()),
         }
 
@@ -182,19 +199,27 @@ class GraphStore:
         Returns:
             NEO4JResult | None: 包含被删除的事实ID、实体A ID和实体B ID的结果，或None表示失败。
         """
+        normalized_fact_id = fact_id.strip()
+        normalized_entity_a = entity_a.strip()
+        normalized_entity_b = entity_b.strip()
+        if not normalized_fact_id or not normalized_entity_a or not normalized_entity_b:
+            logger.warning("[Delete Fact] Empty fact_id or entity name")
+            return None
+
         cypher = f"""
         MATCH (a:`{entity_a_type.value}` {{entity: $entity_a}})-[r:`{fact_type.value}`]->(b:`{entity_b_type.value}` {{entity: $entity_b}})
         WHERE r.id = $id
+        WITH r, a, b, r.id as id, a.id as entity_a_id, b.id as entity_b_id
         DELETE r
-        RETURN r.id as id,
-               a.id as entity_a_id,
-               b.id as entity_b_id
+        RETURN id as id,
+               entity_a_id as entity_a_id,
+               entity_b_id as entity_b_id
         """
 
         parameters = {
-            "id": fact_id,
-            "entity_a": entity_a,
-            "entity_b": entity_b,
+            "id": normalized_fact_id,
+            "entity_a": normalized_entity_a,
+            "entity_b": normalized_entity_b,
         }
 
         try:
@@ -214,13 +239,13 @@ class GraphStore:
             logger.error(f"[Delete Fact] Exception: id={fact_id}, error={e}")
             return None
 
-    def _generate_fact_id(self, fact_type: FactType, fact: str) -> str:
-        key = f"{fact_type.value}-{fact}"
+    def _generate_fact_id(self, fact_type: FactType, entity_a_id: str, entity_b_id: str) -> str:
+        key = f"{fact_type.value}-{entity_a_id}-{entity_b_id}"
         fact_id = uuid.uuid5(uuid.NAMESPACE_DNS, key)
         return str(fact_id)
 
     def _generate_entity_id(self, entity_type: EntityType, entity: str) -> str:
-        key = f"{entity_type.value}-{entity}"
+        key = f"{entity_type.value}-{entity.strip()}"
         entity_id = uuid.uuid5(uuid.NAMESPACE_DNS, key)
         return str(entity_id)
 
@@ -277,10 +302,12 @@ class GraphStore:
                head(labels(b)) as entity_b_type
         """
 
+        normalized_entity_a = entity_a.strip()
+        normalized_entity_b = entity_b.strip()
         parameters = {
             "fact_id": fact_id,
-            "entity_a": entity_a,
-            "entity_b": entity_b,
+            "entity_a": normalized_entity_a,
+            "entity_b": normalized_entity_b,
         }
 
         try:
