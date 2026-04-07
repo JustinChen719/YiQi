@@ -45,7 +45,7 @@ def run_serve(workspace_path: str) -> int:
 
     config.load(workspace_path=workspace_path)
     runtime_config = config.get_snapshot().runtime
-    assistant = YiQi.load()
+    assistant = YiQi(config.get_snapshot())
     stop_event = threading.Event()
     gateway: Gateway = Gateway(
         host=runtime_config.host,
