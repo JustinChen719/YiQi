@@ -15,9 +15,9 @@ class GraphStore:
                 auth=(neo4j_config.user, neo4j_config.password),
             )
             self._driver.verify_connectivity()
-            logger.info(f"[Neo4j] Connected to server: uri={neo4j_config.uri}")
+            logger.info(f"neo4j.connect.ok uri={neo4j_config.uri}")
 
-            logger.info("[Neo4j] Initializing relationship types...")
+            logger.info("neo4j.rel_type.init.start")
             with self._driver.session() as session:
                 for fact_type in FactType:
                     cypher = f"""
@@ -27,10 +27,10 @@ class GraphStore:
                     DELETE r, a, b
                     """
                     session.run(cypher).consume()
-            logger.info(f"[Neo4j] Successfully initialized {len(FactType)} relationship types.")
+            logger.info(f"neo4j.rel_type.init.ok count={len(FactType)}")
 
         except Exception as e:
-            logger.error(f"[Neo4j] Initialization failed: uri={neo4j_config.uri}, error={e}")
+            logger.error(f"neo4j.init.fail uri={neo4j_config.uri} error={e}")
             raise
 
     def create_fact(
@@ -60,7 +60,7 @@ class GraphStore:
         normalized_entity_a = entity_a.strip()
         normalized_entity_b = entity_b.strip()
         if not normalized_fact or not normalized_entity_a or not normalized_entity_b:
-            logger.warning("[Create Fact] Empty fact or entity name")
+            logger.warning("neo4j.create_fact.skip empty_fields")
             return None
 
         cypher = f"""
@@ -95,16 +95,16 @@ class GraphStore:
                 result = session.run(cypher, parameters)
                 record = result.single()
                 if record:
-                    logger.debug(f"[Create Fact] Success: id={record['id']}")
+                    logger.debug(f"neo4j.create_fact.ok id={record['id']}")
                     return Neo4jResult(
                         fact_id=record["id"],
                         entity_a_id=record["entity_a_id"],
                         entity_b_id=record["entity_b_id"],
                     )
-                logger.warning("[Create Fact] Failed: no record returned")
+                logger.warning("neo4j.create_fact.fail no_record")
                 return None
         except Exception as e:
-            logger.error(f"[Create Fact] Exception: error={e}")
+            logger.error(f"neo4j.create_fact.error error={e}")
             return None
 
     def update_fact(
@@ -137,7 +137,7 @@ class GraphStore:
         normalized_entity_a = entity_a.strip()
         normalized_entity_b = entity_b.strip()
         if not normalized_fact_id or not normalized_fact or not normalized_entity_a or not normalized_entity_b:
-            logger.warning("[Update Fact] Empty fact_id, fact, or entity name")
+            logger.warning("neo4j.update_fact.skip empty_fields")
             return None
 
         cypher = f"""
@@ -163,16 +163,16 @@ class GraphStore:
                 result = session.run(cypher, parameters)
                 record = result.single()
                 if record:
-                    logger.debug(f"[Update Fact] Success: id={record['id']}")
+                    logger.debug(f"neo4j.update_fact.ok id={record['id']}")
                     return Neo4jResult(
                         fact_id=record["id"],
                         entity_a_id=record["entity_a_id"],
                         entity_b_id=record["entity_b_id"],
                     )
-                logger.warning(f"[Update Fact] Failed: id={fact_id}, not found or no change")
+                logger.warning(f"neo4j.update_fact.fail id={fact_id} reason=not_found_or_unchanged")
                 return None
         except Exception as e:
-            logger.error(f"[Update Fact] Exception: id={fact_id}, error={e}")
+            logger.error(f"neo4j.update_fact.error id={fact_id} error={e}")
             return None
 
     def delete_fact(
@@ -202,7 +202,7 @@ class GraphStore:
         normalized_entity_a = entity_a.strip()
         normalized_entity_b = entity_b.strip()
         if not normalized_fact_id or not normalized_entity_a or not normalized_entity_b:
-            logger.warning("[Delete Fact] Empty fact_id or entity name")
+            logger.warning("neo4j.delete_fact.skip empty_fields")
             return None
 
         cypher = f"""
@@ -226,16 +226,16 @@ class GraphStore:
                 result = session.run(cypher, parameters)
                 record = result.single()
                 if record:
-                    logger.debug(f"[Delete Fact] Success: id={record['id']}")
+                    logger.debug(f"neo4j.delete_fact.ok id={record['id']}")
                     return Neo4jResult(
                         fact_id=record["id"],
                         entity_a_id=record["entity_a_id"],
                         entity_b_id=record["entity_b_id"],
                     )
-                logger.warning(f"[Delete Fact] Failed: id={fact_id}, not found")
+                logger.warning(f"neo4j.delete_fact.fail id={fact_id} reason=not_found")
                 return None
         except Exception as e:
-            logger.error(f"[Delete Fact] Exception: id={fact_id}, error={e}")
+            logger.error(f"neo4j.delete_fact.error id={fact_id} error={e}")
             return None
 
     def _generate_fact_id(self, fact_type: FactType, entity_a_id: str, entity_b_id: str) -> str:
@@ -317,11 +317,10 @@ class GraphStore:
                     try:
                         retrieved_facts.append(Fact.from_flat_payload(record.data()))
                     except Exception as e:
-                        logger.error(f"[Search] Error parsing record: error={e}")
-                # logger.debug(f"[Search] Success: count={len(retrieved_facts)}")
+                        logger.error(f"neo4j.search.parse_error error={e}")
                 return retrieved_facts
         except Exception as e:
-            logger.error(f"[Search] Exception: error={e}")
+            logger.error(f"neo4j.search.error error={e}")
             return []
 
     def search_by_fact_ids(self, fact_ids: list[str]) -> list[Fact]:
@@ -361,10 +360,10 @@ class GraphStore:
                     try:
                         facts.append(Fact.from_flat_payload(record.data()))
                     except Exception as e:
-                        logger.error(f"[Search By Fact IDs] Error parsing record: error={e}")
+                        logger.error(f"neo4j.search_by_fact_ids.parse_error error={e}")
                 return facts
         except Exception as e:
-            logger.error(f"[Search By Fact IDs] Exception: error={e}")
+            logger.error(f"neo4j.search_by_fact_ids.error error={e}")
             return []
 
     def search_neighbors(
@@ -434,7 +433,7 @@ class GraphStore:
                             )
                             facts_map[fact_key] = fact
                         except Exception as e:
-                            logger.error(f"[Search Neighbors] Error parsing record: error={e}")
+                            logger.error(f"neo4j.search_neighbors.parse_error error={e}")
             except Exception as e:
-                logger.error(f"[Search Neighbors] Exception: seed={seed_name}, error={e}")
+                logger.error(f"neo4j.search_neighbors.error seed={seed_name} error={e}")
         return list(facts_map.values())

@@ -14,7 +14,7 @@ class ActionType(str, Enum):
 
 class Action(BaseModel):
     type: ActionType = Field(..., description="Action Type")
-    fact_id: str | None = Field(None, description="UUID of the fact. Null for ADD.")
+    fact_id: str | None = Field(None, description="ID token of the fact. Null for ADD.")
     fact_type: FactType = Field(..., description="Relationship Type (Edge Label)")
     entity_a: str = Field(..., description="Subject Entity Name")
     entity_a_type: EntityType = Field(..., description="Subject Entity Type")

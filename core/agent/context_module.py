@@ -52,7 +52,7 @@ class ContextModule:
 
         【耗时任务】
         1. 从当前短期记忆中提取结构化事实与召回关键词
-        2. 根据提取出的事实异步沉淀长期记忆
+        2. 根据提取出的事实异步写入候选记忆，并按策略触发反思提交
         3. 根据召回关键词同步检索长期记忆
 
         Args:
@@ -86,11 +86,11 @@ class ContextModule:
             wait_policy=TaskWaitPolicy.IMMEDIATE,
         ).result()
 
-        # 长期记忆沉淀不阻塞当前回复，只在当前对话任务结束前完成即可。
+        # 长期记忆模块负责把本轮 facts 转成候选动作并入队，curator 在入队尾部判断是否触发提交。
         self._task_scheduler.submit(
             group_name=TaskGroupName.CONTEXT,
-            task_name="context_module.long_term_memory.add",
-            task_fn=self._long_term_memory.add,
+            task_name="context_module.long_term_memory.build_candidate_actions",
+            task_fn=self._long_term_memory.build_candidate_actions,
             facts=facts,
             wait_policy=TaskWaitPolicy.BEFORE_GROUP_COMPLETE,
         )

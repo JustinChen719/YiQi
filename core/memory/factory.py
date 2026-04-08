@@ -6,7 +6,7 @@ from core.memory.long_term_memory import LongTermMemory
 from core.memory.backends.qdrant import VectorStore
 from core.memory.backends.neo4j import GraphStore
 from core.model import ReasoningModel, EmbeddingModel
-from core.schemas.config import QdrantConfig, Neo4jConfig, UserConfig, YiQiConfig
+from core.schemas.config import QdrantConfig, Neo4jConfig, RuntimeConfig, UserConfig, YiQiConfig
 
 
 @dataclass
@@ -36,11 +36,12 @@ class MemoryFactory:
         embedding_model: EmbeddingModel,
         qdrant_config: QdrantConfig,
         neo4j_config: Neo4jConfig,
+        runtime_config: RuntimeConfig,
         yiqi_config: YiQiConfig,
         user_config: UserConfig,
     ) -> MemoryRuntimeBundle:
         cls()
-        logger.info("Loading memory factory")
+        logger.info("memory.factory.load.start")
         backends = cls._create_backends(
             qdrant_config=qdrant_config,
             neo4j_config=neo4j_config,
@@ -50,10 +51,11 @@ class MemoryFactory:
             embedding_model=embedding_model,
             vector_store=backends.vector_store,
             graph_store=backends.graph_store,
+            runtime_config=runtime_config,
             yiqi_config=yiqi_config,
             user_config=user_config,
         )
-        logger.info("Memory factory loaded")
+        logger.info("memory.factory.load.done")
         return memory
 
     @classmethod
@@ -63,12 +65,12 @@ class MemoryFactory:
         neo4j_config: Neo4jConfig,
     ) -> MemoryBackendBundle:
         cls()
-        logger.info("Loading memory backend factory")
+        logger.info("memory.factory.backends.start")
         backends = MemoryBackendBundle(
             vector_store=VectorStore(qdrant_config),
             graph_store=GraphStore(neo4j_config),
         )
-        logger.info("Memory backend factory loaded")
+        logger.info("memory.factory.backends.done")
         return backends
 
     @classmethod
@@ -78,15 +80,16 @@ class MemoryFactory:
         embedding_model: EmbeddingModel,
         vector_store: VectorStore,
         graph_store: GraphStore,
+        runtime_config: RuntimeConfig,
         yiqi_config: YiQiConfig,
         user_config: UserConfig,
     ) -> MemoryRuntimeBundle:
         cls()
-        logger.info("Loading memory service factory")
+        logger.info("memory.factory.runtime.start")
         short_term_memory = ShortTermMemory(
-            max_message_size=128,
-            context_rounds=8,
-            compact_rounds=12,
+            max_message_size=runtime_config.short_term_max_message_size,
+            context_rounds=runtime_config.short_term_context_rounds,
+            compact_rounds=runtime_config.short_term_compact_rounds,
             reasoning_model=reasoning_model,
         )
         long_term_memory = LongTermMemory(
@@ -94,10 +97,12 @@ class MemoryFactory:
             graph_store=graph_store,
             reasoning_model=reasoning_model,
             embedding_model=embedding_model,
+            reflection_interval_turns=runtime_config.memory_curator_reflection_interval_turns,
+            pending_flush_threshold=runtime_config.memory_curator_pending_flush_threshold,
             yiqi_config=yiqi_config,
             user_config=user_config,
         )
-        logger.info("Memory service factory loaded")
+        logger.info("memory.factory.runtime.done")
         return MemoryRuntimeBundle(
             short_term_memory=short_term_memory,
             long_term_memory=long_term_memory,

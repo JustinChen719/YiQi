@@ -36,6 +36,7 @@ class YiQi:
             embedding_model=self.models.embedding_model,
             qdrant_config=config_snapshot.infra.qdrant,
             neo4j_config=config_snapshot.infra.neo4j,
+            runtime_config=config_snapshot.runtime,
             yiqi_config=config_snapshot.yiqi,
             user_config=config_snapshot.user,
         )

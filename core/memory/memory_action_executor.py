@@ -28,7 +28,7 @@ class MemoryActionExecutor:
         """
         for action in actions:
             try:
-                logger.debug(f"Do update memory action: {action}")
+                logger.debug(f"mem_exec.run type={action.type.value} fact={action.fact}")
                 if action.type == ActionType.ADD:
                     self._handle_add_action(action)
                 elif action.type == ActionType.UPDATE:
@@ -36,12 +36,12 @@ class MemoryActionExecutor:
                 elif action.type == ActionType.DELETE:
                     self._handle_delete_action(action)
                 elif action.type == ActionType.IGNORE:
-                    # 忽略ignore操作
+                    # ignore 不落库。
                     continue
                 else:
-                    logger.warning(f"Unknown action type {action.type} for fact {action.fact}")
+                    logger.warning(f"mem_exec.skip unknown_type={action.type} fact={action.fact}")
             except Exception as e:
-                logger.error(f"Error updating memory action {action}: {e}")
+                logger.error(f"mem_exec.fail action={action} type={type(e).__name__} error={e}")
 
     def _handle_add_action(self, action: Action) -> None:
         if not action.fact.strip() or not action.entity_a.strip() or not action.entity_b.strip():
@@ -51,7 +51,7 @@ class MemoryActionExecutor:
         entity_a_embedding = embeddings[1]
         entity_b_embedding = embeddings[2]
 
-        # 创建图节点、边
+        # 先写图，再写 fact 向量。
         neo4j_result = self._graph_store.create_fact(
             fact=action.fact,
             fact_type=action.fact_type,
@@ -76,7 +76,7 @@ class MemoryActionExecutor:
         if not qdrant_result:
             raise RuntimeError(f"Failed to upsert fact {action.fact} to Qdrant")
 
-        # 创建entity向量
+        # 再写 entity 向量。
         self._upsert_entity_vector(
             entity_id=neo4j_result.entity_a_id,
             entity_name=action.entity_a,
@@ -120,7 +120,7 @@ class MemoryActionExecutor:
 
         fact_embedding = self._embedding_model.generate([action.fact])[0]
 
-        # 更新图节点、边
+        # 更新图和 fact 向量。
         neo4j_result = self._graph_store.update_fact(
             fact_id=action.fact_id,
             fact=action.fact,
@@ -147,7 +147,7 @@ class MemoryActionExecutor:
             raise RuntimeError(f"Failed to upsert fact {action.fact} to Qdrant")
 
     def _handle_delete_action(self, action: Action) -> None:
-        # 删除图节点、边
+        # 先删图关系。
         if not action.fact_id:
             raise ValueError(f"Fact ID is required for delete action {action}")
         neo4j_result = self._graph_store.delete_fact(
@@ -161,7 +161,7 @@ class MemoryActionExecutor:
         if not neo4j_result:
             raise RuntimeError(f"Failed to delete fact {action.fact}")
 
-        # 删除fact向量
+        # 再删 fact 向量。
         qdrant_result = self._vector_store.delete_points(
             collection_name=self.fact_collection_name,
             points_selector=[neo4j_result.fact_id],

@@ -38,7 +38,6 @@ class ShortTermMemory:
         self._compact_rounds: int = compact_rounds
         self._reasoning_model: ReasoningModel = reasoning_model
 
-        # 检查参数
         max_rounds = max_message_size // 2
         if context_rounds > max_rounds:
             raise ValueError("context_rounds must be less than or equal to max_message_size // 2")
@@ -74,7 +73,7 @@ class ShortTermMemory:
             if role in ["user", "assistant"] and last_role in ["user", "assistant"] and role == last_role:
                 raise ValueError(f"Duplicate role sequence: {role} cannot follow {last_role}.")
         else:
-            # 第一条消息通常不允许 assistant、tool
+            # 首条消息不允许 assistant/tool。
             if role in ["assistant", "tool"]:
                 raise ValueError("Conversation cannot start with an Assistant/Tool message.")
 
@@ -89,22 +88,20 @@ class ShortTermMemory:
 
         self._messages.append(message)
 
-        # 仅在 assistant 消息后触发压缩
+        # assistant 消息后触发压缩检查。
         if role == "assistant":
             self._try_compact()  # * 耗时任务
 
-        logger.debug(f"Added message to short term memory: role={role}, content_length={len(content)}")
+        logger.debug(f"stm.add role={role} len={len(content)}")
 
     def _try_compact(self) -> None:
         total_rounds = sum(1 for message in self._messages if message["role"] == "user")
         if total_rounds < self._compact_rounds:
             return
 
-        logger.info(
-            f"Trigger compact short term memory: total_rounds={total_rounds}, compact_rounds={self._compact_rounds}"
-        )
+        logger.info(f"stm.compact.trigger total_rounds={total_rounds} compact_rounds={self._compact_rounds}")
 
-        # 抽取需要压缩的上下文消息
+        # 选出需要压缩的历史消息。
         context_messages, _ = self.get_context()
         if not context_messages:
             return
@@ -121,7 +118,7 @@ class ShortTermMemory:
             content = message.get("content", "")
             lines.append(f"[{role}] {content}")
 
-        # 压缩消息
+        # 调用模型压缩。
         try:
             response = self._reasoning_model.generate_typed(
                 messages=[
@@ -138,21 +135,12 @@ class ShortTermMemory:
             )
             self._last_compacted_context = response.content
         except Exception as e:
-            logger.error(
-                "Short-term memory compaction failed: "
-                f"schema=MemoryCompactionResult, "
-                f"message_count_to_compact={len(messages_to_compact)}, "
-                f"compacted_context_length={len(self._last_compacted_context)}, "
-                f"error_type={type(e).__name__}, "
-                f"error={e}"
-            )
+            logger.error(f"stm.compact.fail compact={len(messages_to_compact)} context={len(self._last_compacted_context)} err={e}")
             return
 
-        # 重新装填上下文消息
+        # 回填保留的上下文窗口。
         self._messages = deque([*context_messages], maxlen=self._max_message_size)
-        logger.debug(
-            f"Compacted short term memory: compact_message_count={compact_message_count}, kept_recent_rounds={self._context_rounds}, message_count={len(self._messages)}"
-        )
+        logger.debug(f"stm.compact.done compact={compact_message_count} keep_rounds={self._context_rounds} msg={len(self._messages)}")
 
     def remove_last_message(self, role: Literal["user", "assistant"]) -> bool:
         """
@@ -165,17 +153,15 @@ class ShortTermMemory:
             bool: 是否删除成功。
         """
         if not self._messages:
-            logger.warning("No messages to remove from short term memory")
+            logger.warning("stm.remove.skip no_messages")
             return False
 
         if self._messages[-1]["role"] != role:
-            logger.warning(
-                f"Skip removing last message from short term memory: expected_role={role}, actual_role={self._messages[-1]['role']}"
-            )
+            logger.warning(f"stm.remove.skip expected={role} actual={self._messages[-1]['role']}")
             return False
 
         self._messages.pop()
-        logger.debug(f"Removed last message from short term memory: role={role}")
+        logger.debug(f"stm.remove.done role={role}")
         return True
 
     def clear_messages(self):
@@ -184,7 +170,7 @@ class ShortTermMemory:
         """
         self._messages.clear()
         self._last_compacted_context = ""
-        logger.debug("Short term memory cleared")
+        logger.debug("stm.clear.done")
 
     def get_context(self) -> tuple[list[ChatCompletionMessageParam], str]:
         """

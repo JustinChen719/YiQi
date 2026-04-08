@@ -13,13 +13,9 @@ class VectorStore:
             self._client = QdrantClient(host=qdrant_config.host, port=qdrant_config.port, check_compatibility=False)
             self._vector_size = qdrant_config.vector_size
             info = self._client.info()
-            logger.info(
-                f"[Qdrant] Connected to server: host={qdrant_config.host}, port={qdrant_config.port}, info={info}"
-            )
+            logger.info(f"qdrant.connect.ok host={qdrant_config.host} port={qdrant_config.port} info={info}")
         except Exception as e:
-            logger.error(
-                f"[Qdrant] Failed to connect to server: host={qdrant_config.host}, port={qdrant_config.port}, error={e}"
-            )
+            logger.error(f"qdrant.connect.fail host={qdrant_config.host} port={qdrant_config.port} error={e}")
             raise ConnectionError(
                 f"Failed to connect Qdrant server at {qdrant_config.host}:{qdrant_config.port}"
             ) from e
@@ -33,18 +29,18 @@ class VectorStore:
         """
         normalized_collection_name = collection_name.strip()
         if not normalized_collection_name:
-            logger.warning("[Create Collection] Empty collection name")
+            logger.warning("qdrant.collection.create.skip empty_name")
             return
 
         if self._client.collection_exists(collection_name=normalized_collection_name):
-            logger.warning(f"[Create Collection] Collection already exists: name={collection_name}")
+            logger.warning(f"qdrant.collection.create.skip exists name={collection_name}")
             return
 
         self._client.create_collection(
             collection_name=normalized_collection_name,
             vectors_config=VectorParams(size=self._vector_size, distance=Distance.COSINE),
         )
-        logger.debug(f"[Create Collection] Success: name={normalized_collection_name}, vector_size={self._vector_size}")
+        logger.debug(f"qdrant.collection.create.ok name={normalized_collection_name} vector_size={self._vector_size}")
 
     def delete_collection(self, collection_name: str) -> None:
         """
@@ -55,15 +51,15 @@ class VectorStore:
         """
         normalized_collection_name = collection_name.strip()
         if not normalized_collection_name:
-            logger.warning("[Delete Collection] Empty collection name")
+            logger.warning("qdrant.collection.delete.skip empty_name")
             return
 
         if not self._client.collection_exists(collection_name=normalized_collection_name):
-            logger.warning(f"[Delete Collection] Collection does not exist: name={collection_name}")
+            logger.warning(f"qdrant.collection.delete.skip not_found name={collection_name}")
             return
 
         self._client.delete_collection(collection_name=normalized_collection_name)
-        logger.debug(f"[Delete Collection] Success: name={normalized_collection_name}")
+        logger.debug(f"qdrant.collection.delete.ok name={normalized_collection_name}")
 
     def upsert_points(
         self,
@@ -82,22 +78,22 @@ class VectorStore:
         """
         normalized_collection_name = collection_name.strip()
         if not normalized_collection_name:
-            logger.warning("[Upsert Points] Empty collection name")
+            logger.warning("qdrant.upsert.skip empty_name")
             return False
         if not points:
-            logger.warning(f"[Upsert Points] No points provided: collection={collection_name}")
+            logger.warning(f"qdrant.upsert.skip empty_points collection={collection_name}")
             return False
 
         try:
             result = self._client.upsert(collection_name=normalized_collection_name, points=points)
             if result.status != "completed":
-                logger.error(f"[Upsert Points] Failed: collection={normalized_collection_name}, status={result.status}")
+                logger.error(f"qdrant.upsert.fail collection={normalized_collection_name} status={result.status}")
                 return False
 
-            logger.debug(f"[Upsert Points] Success: collection={normalized_collection_name}, count={len(points)}")
+            logger.debug(f"qdrant.upsert.ok collection={normalized_collection_name} count={len(points)}")
             return True
         except Exception as e:
-            logger.error(f"[Upsert Points] Exception: collection={normalized_collection_name}, error={e}")
+            logger.error(f"qdrant.upsert.error collection={normalized_collection_name} error={e}")
             return False
 
     def delete_points(
@@ -117,24 +113,22 @@ class VectorStore:
         """
         normalized_collection_name = collection_name.strip()
         if not normalized_collection_name:
-            logger.warning("[Delete Points] Empty collection name")
+            logger.warning("qdrant.delete_points.skip empty_name")
             return False
         if not points_selector:
-            logger.warning(f"[Delete Points] No selector provided: collection={collection_name}")
+            logger.warning(f"qdrant.delete_points.skip empty_selector collection={collection_name}")
             return False
 
         try:
             result = self._client.delete(collection_name=normalized_collection_name, points_selector=points_selector)
             if result.status != "completed":
-                logger.error(f"[Delete Points] Failed: collection={normalized_collection_name}, status={result.status}")
+                logger.error(f"qdrant.delete_points.fail collection={normalized_collection_name} status={result.status}")
                 return False
 
-            logger.debug(
-                f"[Delete Points] Success: collection={normalized_collection_name}, selector_size={len(points_selector)}"
-            )
+            logger.debug(f"qdrant.delete_points.ok collection={normalized_collection_name} selector_size={len(points_selector)}")
             return True
         except Exception as e:
-            logger.error(f"[Delete Points] Exception: collection={normalized_collection_name}, error={e}")
+            logger.error(f"qdrant.delete_points.error collection={normalized_collection_name} error={e}")
             return False
 
     def search(
@@ -160,10 +154,10 @@ class VectorStore:
         """
         normalized_collection_name = collection_name.strip()
         if not normalized_collection_name:
-            logger.warning("[Search] Empty collection name")
+            logger.warning("qdrant.search.skip empty_name")
             return []
         if not query_vector:
-            logger.warning(f"[Search] Empty query vector: collection={normalized_collection_name}")
+            logger.warning(f"qdrant.search.skip empty_vector collection={normalized_collection_name}")
             return []
 
         try:
@@ -187,10 +181,10 @@ class VectorStore:
                         )
                     )
                 except Exception as e:
-                    logger.error(f"[Search] Error parsing point payload: collection={normalized_collection_name}, error={e}")
+                    logger.error(f"qdrant.search.parse_error collection={normalized_collection_name} error={e}")
             return results
         except Exception as e:
-            logger.error(f"[Search] Exception: collection={normalized_collection_name}, error={e}")
+            logger.error(f"qdrant.search.error collection={normalized_collection_name} error={e}")
             return []
 
     def search_ids(
@@ -216,10 +210,10 @@ class VectorStore:
         """
         normalized_collection_name = collection_name.strip()
         if not normalized_collection_name:
-            logger.warning("[Search IDs] Empty collection name")
+            logger.warning("qdrant.search_ids.skip empty_name")
             return []
         if not query_vector:
-            logger.warning(f"[Search IDs] Empty query vector: collection={normalized_collection_name}")
+            logger.warning(f"qdrant.search_ids.skip empty_vector collection={normalized_collection_name}")
             return []
 
         try:
@@ -232,5 +226,5 @@ class VectorStore:
             )
             return [str(point.id) for point in response.points]
         except Exception as e:
-            logger.error(f"[Search IDs] Exception: collection={normalized_collection_name}, error={e}")
+            logger.error(f"qdrant.search_ids.error collection={normalized_collection_name} error={e}")
             return []

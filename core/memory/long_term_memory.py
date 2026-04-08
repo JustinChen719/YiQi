@@ -8,6 +8,7 @@ from core.schemas.memory import (
     MemoryExtractionResult,
     MemoryUpdateResult,
 )
+from core.memory.memory_curator import MemoryCurator
 from core.memory.memory_action_executor import MemoryActionExecutor
 from core.memory.backends.qdrant import VectorStore
 from core.memory.backends.neo4j import GraphStore
@@ -28,6 +29,8 @@ class LongTermMemory:
         graph_store: GraphStore,
         reasoning_model: ReasoningModel,
         embedding_model: EmbeddingModel,
+        reflection_interval_turns: int,
+        pending_flush_threshold: int,
         yiqi_config: YiQiConfig,
         user_config: UserConfig,
     ):
@@ -38,7 +41,7 @@ class LongTermMemory:
         self._yiqi_config = yiqi_config
         self._user_config = user_config
 
-        # 确保collection存在
+        # 确保向量集合已存在。
         agent_id = yiqi_config.agent_id
         self.fact_collection_name = f"{agent_id}_facts"
         self.entity_collection_name = f"{agent_id}_entities"
@@ -51,6 +54,11 @@ class LongTermMemory:
             embedding_model=embedding_model,
             fact_collection_name=self.fact_collection_name,
             entity_collection_name=self.entity_collection_name,
+        )
+        self._memory_curator = MemoryCurator(
+            reasoning_model=self._reasoning_model,
+            reflection_interval_turns=reflection_interval_turns,
+            pending_flush_threshold=pending_flush_threshold,
         )
 
     def extract_facts(
@@ -105,162 +113,135 @@ class LongTermMemory:
             entity_keywords = response.entity_keywords
             fact_keywords = response.fact_keywords
         except Exception as e:
-            logger.error(
-                "Long-term memory extraction failed: "
-                f"schema=MemoryExtractionResult, "
-                f"recent_conversation_length={len(conversation_text)}, "
-                f"user_input_length={len(user_input)}, "
-                f"error_type={type(e).__name__}, "
-                f"error={e}"
-            )
+            logger.error(f"ltm.extract.fail ctx={len(conversation_text)} input={len(user_input)} type={type(e).__name__} error={e}")
             return [], [], []
 
         return facts, entity_keywords, fact_keywords
 
-    def add(self, facts: list[Fact]) -> None:
+    def build_candidate_actions(self, facts: list[Fact]) -> list[Action]:
         """
-        根据已提取的事实更新长期记忆。
+        根据本轮提取的事实，生成待提交的长期记忆动作。
 
         - 【耗时任务】生成 embeddings
-        - 【耗时任务】更新长期记忆
+        - 【耗时任务】生成更新动作
 
         Args:
             facts (list[Fact]): 本轮统一提取出的结构化事实列表。
+
+        Returns:
+            list[Action]: 候选记忆动作列表。
         """
-        if not facts:
-            logger.debug("No facts provided for long-term memory add")
-            return
-
-        # 检索相关实体和事实
-        related_existing_entities: dict[str, Entity] = {}
-        related_existing_facts: dict[str, Fact] = {}
-        logger.debug(f"Extracted facts: {facts}")
-        for extracted_fact in facts:
-            try:
-                embeddings = self._embedding_model.generate([extracted_fact.entity_a.name, extracted_fact.entity_b.name])
-                entity_a_embedding = embeddings[0]
-                entity_b_embedding = embeddings[1]
-            except Exception as e:
-                logger.error(
-                    "Skip long-term memory fact due to embedding failure: "
-                    f"fact={extracted_fact}, "
-                    f"error_type={type(e).__name__}, "
-                    f"error={e}"
-                )
-                continue
-
-            try:
-                related_entities_a = self._vector_store.search(
-                    collection_name=self.entity_collection_name,
-                    query_vector=entity_a_embedding,
-                    score_threshold=0.75,
-                )
-                related_entities_b = self._vector_store.search(
-                    collection_name=self.entity_collection_name,
-                    query_vector=entity_b_embedding,
-                    score_threshold=0.75,
-                )
-            except Exception as e:
-                logger.error(
-                    "Skip long-term memory fact due to entity retrieval failure: "
-                    f"fact={extracted_fact}, "
-                    f"error_type={type(e).__name__}, "
-                    f"error={e}"
-                )
-                continue
-
-            logger.debug(
-                f"Retrieved related entities A （{extracted_fact.entity_a.name}）: {len(related_entities_a)}, {related_entities_a}"
-            )
-            logger.debug(
-                f"Retrieved related entities B （{extracted_fact.entity_b.name}）: {len(related_entities_b)}, {related_entities_b}"
-            )
-
-            for entity in related_entities_a + related_entities_b:
-                related_existing_entities[str(entity.id)] = entity
-
-            for related_entity_a in related_entities_a:
-                for related_entity_b in related_entities_b:
-                    if related_entity_a.name == related_entity_b.name:
-                        continue
-
-                    try:
-                        retrieved_facts = self._graph_store.search(
-                            fact_id=None,
-                            fact=None,
-                            fact_type=extracted_fact.fact_type,
-                            entity_a=related_entity_a.name,
-                            entity_a_type=related_entity_a.type,
-                            entity_b=related_entity_b.name,
-                            entity_b_type=related_entity_b.type,
-                        )
-                    except Exception as e:
-                        logger.error(
-                            "Skip related-fact retrieval for entity pair: "
-                            f"fact_type={extracted_fact.fact_type.value}, "
-                            f"entity_a={related_entity_a.name}, "
-                            f"entity_b={related_entity_b.name}, "
-                            f"error_type={type(e).__name__}, "
-                            f"error={e}"
-                        )
-                        continue
-
-                    related_existing_facts.update({fact.id: fact for fact in retrieved_facts if fact.id})
-
-                    logger.debug(
-                        f"Retrieved related facts between A （{related_entity_a.name}） and B （{related_entity_b.name}）: {len(retrieved_facts)}, {retrieved_facts}"
-                    )
-
-        # 事实id映射，缓解大模型幻觉
-        related_existing_facts_id_map: list[str] = []
-        related_existing_facts_mapped: list[Fact] = []
-        for i, fact in enumerate(related_existing_facts.values()):
-            if fact.id:
-                related_existing_facts_id_map.append(fact.id)
-                fact_copy = Fact(**fact.model_dump())
-                fact_copy.id = str(i)
-                related_existing_facts_mapped.append(fact_copy)
-
-        update_memory_actions: list[Action] = self._get_update_memory_actions(
-            existing_entities=list(related_existing_entities.values()),
-            existing_facts=related_existing_facts_mapped,
-            extracted_facts=facts,
-        )
+        # 累积本轮候选动作，尾部统一入队 curator。
         valid_update_memory_actions: list[Action] = []
-        for action in update_memory_actions:
-            if not action.fact_id:
-                valid_update_memory_actions.append(action)
-                continue
+        if not facts:
+            logger.debug("ltm.build.skip no_facts")
+        else:
+            # 检索相关实体和历史事实，作为更新决策上下文。
+            related_existing_entities: dict[str, Entity] = {}
+            related_existing_facts: dict[str, Fact] = {}
+            logger.debug(f"ltm.build.start fact_count={len(facts)}")
+            for extracted_fact in facts:
+                try:
+                    embeddings = self._embedding_model.generate(
+                        [extracted_fact.entity_a.name, extracted_fact.entity_b.name]
+                    )
+                    entity_a_embedding = embeddings[0]
+                    entity_b_embedding = embeddings[1]
+                except Exception as e:
+                    logger.error(f"ltm.build.embedding.fail fact={extracted_fact} type={type(e).__name__} error={e}")
+                    continue
 
-            try:
-                mapped_fact_id = action.fact_id.strip()
-                if mapped_fact_id in related_existing_facts_id_map:
-                    action.fact_id = mapped_fact_id
+                try:
+                    related_entities_a = self._vector_store.search(
+                        collection_name=self.entity_collection_name,
+                        query_vector=entity_a_embedding,
+                        score_threshold=0.75,
+                    )
+                    related_entities_b = self._vector_store.search(
+                        collection_name=self.entity_collection_name,
+                        query_vector=entity_b_embedding,
+                        score_threshold=0.75,
+                    )
+                except Exception as e:
+                    logger.error(f"ltm.build.entity_search.fail fact={extracted_fact} type={type(e).__name__} error={e}")
+                    continue
+
+                logger.debug(f"ltm.build.entity_search entity={extracted_fact.entity_a.name} count={len(related_entities_a)}")
+                logger.debug(f"ltm.build.entity_search entity={extracted_fact.entity_b.name} count={len(related_entities_b)}")
+
+                for entity in related_entities_a + related_entities_b:
+                    related_existing_entities[str(entity.id)] = entity
+
+                for related_entity_a in related_entities_a:
+                    for related_entity_b in related_entities_b:
+                        if related_entity_a.name == related_entity_b.name:
+                            continue
+
+                        try:
+                            retrieved_facts = self._graph_store.search(
+                                fact_id=None,
+                                fact=None,
+                                fact_type=extracted_fact.fact_type,
+                                entity_a=related_entity_a.name,
+                                entity_a_type=related_entity_a.type,
+                                entity_b=related_entity_b.name,
+                                entity_b_type=related_entity_b.type,
+                            )
+                        except Exception as e:
+                            logger.error(f"ltm.build.fact_search.fail a={related_entity_a.name} b={related_entity_b.name} err={e}")
+                            continue
+
+                        related_existing_facts.update({fact.id: fact for fact in retrieved_facts if fact.id})
+
+                        logger.debug(f"ltm.build.fact_search a={related_entity_a.name} b={related_entity_b.name} n={len(retrieved_facts)}")
+
+            # 将 action.fact_id 映射回真实存储 ID。
+            related_existing_facts_id_map: list[str] = []
+            related_existing_facts_mapped: list[Fact] = []
+            for i, fact in enumerate(related_existing_facts.values()):
+                if fact.id:
+                    related_existing_facts_id_map.append(fact.id)
+                    fact_copy = Fact(**fact.model_dump())
+                    fact_copy.id = str(i)
+                    related_existing_facts_mapped.append(fact_copy)
+
+            update_memory_actions: list[Action] = self._get_update_memory_actions(
+                existing_entities=list(related_existing_entities.values()),
+                existing_facts=related_existing_facts_mapped,
+                extracted_facts=facts,
+            )
+            for action in update_memory_actions:
+                if not action.fact_id:
                     valid_update_memory_actions.append(action)
                     continue
 
-                fact_index = int(mapped_fact_id)
-                if fact_index < 0:
-                    raise ValueError("fact_id must be non-negative")
-                action.fact_id = related_existing_facts_id_map[fact_index]
-                valid_update_memory_actions.append(action)
-            except (TypeError, ValueError, IndexError) as e:
-                logger.warning(f"Skip invalid action fact_id={action.fact_id}: {e}")
+                try:
+                    mapped_fact_id = action.fact_id.strip()
+                    if mapped_fact_id in related_existing_facts_id_map:
+                        action.fact_id = mapped_fact_id
+                        valid_update_memory_actions.append(action)
+                        continue
 
-        if not valid_update_memory_actions:
-            logger.debug("No valid update memory actions after fact_id mapping")
-            return
+                    fact_index = int(mapped_fact_id)
+                    if fact_index < 0:
+                        raise ValueError("fact_id must be non-negative")
+                    action.fact_id = related_existing_facts_id_map[fact_index]
+                    valid_update_memory_actions.append(action)
+                except (TypeError, ValueError, IndexError) as e:
+                    logger.warning(f"ltm.build.action.skip fact_id={action.fact_id} error={e}")
 
-        try:
-            self._action_executor.execute(actions=valid_update_memory_actions)
-        except Exception as e:
-            logger.error(
-                "Long-term memory action execution failed: "
-                f"action_count={len(valid_update_memory_actions)}, "
-                f"error_type={type(e).__name__}, "
-                f"error={e}"
-            )
-            return
+            if not valid_update_memory_actions:
+                logger.debug("ltm.build.empty no_valid_actions")
+
+        # 入队 curator；命中阈值时执行整理后的动作。
+        curated_actions = self._memory_curator.add_turn_candidates(valid_update_memory_actions)
+        if curated_actions:
+            try:
+                self._action_executor.execute(actions=curated_actions)
+            except Exception as e:
+                logger.error(f"ltm.commit.fail action_count={len(curated_actions)} type={type(e).__name__} error={e}")
+
+        return valid_update_memory_actions
 
     def _get_update_memory_actions(
         self,
@@ -306,15 +287,7 @@ class LongTermMemory:
             )
             parsed_actions: list[Action] = update_response.actions
         except Exception as e:
-            logger.error(
-                "Long-term memory update-action generation failed: "
-                f"schema=MemoryUpdateResult, "
-                f"existing_entity_count={len(existing_entities)}, "
-                f"existing_fact_count={len(existing_facts)}, "
-                f"extracted_fact_count={len(extracted_facts)}, "
-                f"error_type={type(e).__name__}, "
-                f"error={e}"
-            )
+            logger.error(f"ltm.update_actions.fail e={len(existing_entities)} f={len(existing_facts)} x={len(extracted_facts)} err={e}")
             return []
 
         return parsed_actions
@@ -353,34 +326,24 @@ class LongTermMemory:
         entity_keywords = entity_keywords[: max(0, max_entity_keywords)]
         fact_keywords = fact_keywords[: max(0, max_fact_keywords)]
         if not entity_keywords and not fact_keywords:
-            logger.debug("No recall keywords")
+            logger.debug("ltm.recall.skip no_keywords")
             return []
-        logger.debug(
-            "Recall keyword extraction complete: "
-            f"entity_keyword_count={len(entity_keywords)}, "
-            f"fact_keyword_count={len(fact_keywords)}, "
-            f"entity_keywords={entity_keywords}, "
-            f"fact_keywords={fact_keywords}"
-        )
+        logger.debug(f"ltm.recall.keywords entity_count={len(entity_keywords)} fact_count={len(fact_keywords)}")
 
-        # 2. 多策略搜索
+        # 多策略召回。
         entity_results: list[Fact] = []
         fact_results: list[Fact] = []
         entity_score_threshold = 0.72
         fact_score_threshold = 0.72
 
-        # 2.1 通过实体关键词检索邻居实体和事实
+        # 实体关键词召回。
         if entity_keywords:
             try:
                 entity_embeddings = self._embedding_model.generate(entity_keywords)
             except Exception as e:
-                logger.error(f"Error generating entity recall embeddings: {e}")
+                logger.error(f"ltm.recall.entity_embedding.fail type={type(e).__name__} error={e}")
                 entity_embeddings = []
-            logger.debug(
-                "Entity recall embeddings generated: "
-                f"keyword_count={len(entity_keywords)}, "
-                f"embedding_count={len(entity_embeddings)}"
-            )
+            logger.debug(f"ltm.recall.entity_embedding keyword_count={len(entity_keywords)} embedding_count={len(entity_embeddings)}")
 
             matched_entities_map: dict[str, Entity] = {}
             for embedding in entity_embeddings:
@@ -392,22 +355,14 @@ class LongTermMemory:
                         score_threshold=entity_score_threshold,
                     )
                 except Exception as e:
-                    logger.error(
-                        "Entity recall vector search failed: "
-                        f"error_type={type(e).__name__}, "
-                        f"error={e}"
-                    )
+                    logger.error(f"ltm.recall.entity_vector.fail type={type(e).__name__} error={e}")
                     continue
 
                 for entity in retrieved_entities:
                     matched_entities_map[f"{entity.name}|{entity.type.value}"] = entity
 
             matched_entities = list(matched_entities_map.values())[: max(1, max_entity_search_results)]
-            logger.debug(
-                "Entity recall vector search complete: "
-                f"matched_entity_count={len(matched_entities)}, "
-                f"matched_entities={matched_entities}"
-            )
+            logger.debug(f"ltm.recall.entity_vector matched_count={len(matched_entities)}")
             if matched_entities:
                 try:
                     entity_results = self._graph_store.search_neighbors(
@@ -415,27 +370,18 @@ class LongTermMemory:
                         limit=max(1, max_neighbor_facts),
                     )
                 except Exception as e:
-                    logger.error(
-                        "Entity recall graph lookup failed: "
-                        f"matched_entity_count={len(matched_entities)}, "
-                        f"error_type={type(e).__name__}, "
-                        f"error={e}"
-                    )
+                    logger.error(f"ltm.recall.entity_graph.fail matched_count={len(matched_entities)} type={type(e).__name__} error={e}")
                     entity_results = []
-                logger.debug("Entity recall neighbor lookup complete: " f"entity_result_count={len(entity_results)}")
+                logger.debug(f"ltm.recall.entity_graph result_count={len(entity_results)}")
 
-        # 2.2 通过事实关键词检索已有的相关事实以及其关联实体
+        # 事实关键词召回。
         if fact_keywords:
             try:
                 fact_embeddings = self._embedding_model.generate(fact_keywords)
             except Exception as e:
-                logger.error(f"Error generating fact recall embeddings: {e}")
+                logger.error(f"ltm.recall.fact_embedding.fail type={type(e).__name__} error={e}")
                 fact_embeddings = []
-            logger.debug(
-                "Fact recall embeddings generated: "
-                f"keyword_count={len(fact_keywords)}, "
-                f"embedding_count={len(fact_embeddings)}"
-            )
+            logger.debug(f"ltm.recall.fact_embedding keyword_count={len(fact_keywords)} embedding_count={len(fact_embeddings)}")
 
             fact_ids: list[str] = []
             for embedding in fact_embeddings:
@@ -447,34 +393,23 @@ class LongTermMemory:
                         score_threshold=fact_score_threshold,
                     )
                 except Exception as e:
-                    logger.error(
-                        "Fact recall vector search failed: "
-                        f"error_type={type(e).__name__}, "
-                        f"error={e}"
-                    )
+                    logger.error(f"ltm.recall.fact_vector.fail type={type(e).__name__} error={e}")
                     continue
 
                 for fact_id in retrieved_fact_ids:
                     if fact_id not in fact_ids:
                         fact_ids.append(fact_id)
-            logger.debug(
-                "Fact recall vector search complete: " f"fact_id_count={len(fact_ids)}, " f"fact_ids={fact_ids}"
-            )
+            logger.debug(f"ltm.recall.fact_vector fact_id_count={len(fact_ids)}")
 
             if fact_ids:
                 try:
                     fact_results = self._graph_store.search_by_fact_ids(fact_ids=fact_ids)
                 except Exception as e:
-                    logger.error(
-                        "Fact recall graph lookup failed: "
-                        f"fact_id_count={len(fact_ids)}, "
-                        f"error_type={type(e).__name__}, "
-                        f"error={e}"
-                    )
+                    logger.error(f"ltm.recall.fact_graph.fail fact_id_count={len(fact_ids)} type={type(e).__name__} error={e}")
                     fact_results = []
-                logger.debug("Fact recall graph lookup complete: " f"fact_result_count={len(fact_results)}")
+                logger.debug(f"ltm.recall.fact_graph result_count={len(fact_results)}")
 
-        # 3 合并结果
+        # 合并并去重。
         merged_results: list[Fact] = []
         seen_fact_keys: set[str] = set()
         for fact in [*entity_results, *fact_results]:
@@ -484,11 +419,6 @@ class LongTermMemory:
             seen_fact_keys.add(fact_key)
             merged_results.append(fact)
 
-        logger.debug(
-            "Recall merge complete: "
-            f"entity_result_count={len(entity_results)}, "
-            f"fact_result_count={len(fact_results)}, "
-            f"merged_result_count={len(merged_results)}"
-        )
+        logger.debug(f"ltm.recall.merge entity={len(entity_results)} fact={len(fact_results)} merged={len(merged_results)}")
 
         return merged_results

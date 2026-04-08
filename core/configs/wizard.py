@@ -70,6 +70,17 @@ class WorkspaceWizard:
         task_scheduler_max_workers = int(
             Prompt.ask("Task scheduler max workers", default="4", show_default=True).strip()
         )
+        short_term_max_message_size = int(
+            Prompt.ask("Short-term max message size", default="128", show_default=True).strip()
+        )
+        short_term_context_rounds = int(Prompt.ask("Short-term context rounds", default="8", show_default=True).strip())
+        short_term_compact_rounds = int(Prompt.ask("Short-term compact rounds", default="12", show_default=True).strip())
+        memory_curator_reflection_interval_turns = int(
+            Prompt.ask("Memory curator reflection interval turns", default="3", show_default=True).strip()
+        )
+        memory_curator_pending_flush_threshold = int(
+            Prompt.ask("Memory curator pending flush threshold", default="24", show_default=True).strip()
+        )
         embedding_cache_max_entries = int(
             Prompt.ask("Embedding cache max entries", default="10000", show_default=True).strip()
         )
@@ -90,6 +101,11 @@ class WorkspaceWizard:
             host=runtime_host,
             port=runtime_port,
             task_scheduler_max_workers=task_scheduler_max_workers,
+            short_term_max_message_size=short_term_max_message_size,
+            short_term_context_rounds=short_term_context_rounds,
+            short_term_compact_rounds=short_term_compact_rounds,
+            memory_curator_reflection_interval_turns=memory_curator_reflection_interval_turns,
+            memory_curator_pending_flush_threshold=memory_curator_pending_flush_threshold,
             embedding_cache_max_entries=embedding_cache_max_entries,
             embedding_cache_cleanup_threshold=embedding_cache_cleanup_threshold,
             timezone=timezone,
@@ -113,6 +129,11 @@ class WorkspaceWizard:
                     f"runtime_host: [bold]{runtime_host}[/bold]\n"
                     f"runtime_port: [bold]{runtime_port}[/bold]\n"
                     f"task_scheduler_max_workers: [bold]{task_scheduler_max_workers}[/bold]\n"
+                    f"short_term_max_message_size: [bold]{short_term_max_message_size}[/bold]\n"
+                    f"short_term_context_rounds: [bold]{short_term_context_rounds}[/bold]\n"
+                    f"short_term_compact_rounds: [bold]{short_term_compact_rounds}[/bold]\n"
+                    f"memory_curator_reflection_interval_turns: [bold]{memory_curator_reflection_interval_turns}[/bold]\n"
+                    f"memory_curator_pending_flush_threshold: [bold]{memory_curator_pending_flush_threshold}[/bold]\n"
                     f"embedding_cache_max_entries: [bold]{embedding_cache_max_entries}[/bold]\n"
                     f"embedding_cache_cleanup_threshold: [bold]{embedding_cache_cleanup_threshold}[/bold]\n"
                     f"timezone: [bold]{timezone}[/bold]"
@@ -264,6 +285,11 @@ class WorkspaceWizard:
         host: str,
         port: int,
         task_scheduler_max_workers: int,
+        short_term_max_message_size: int,
+        short_term_context_rounds: int,
+        short_term_compact_rounds: int,
+        memory_curator_reflection_interval_turns: int,
+        memory_curator_pending_flush_threshold: int,
         embedding_cache_max_entries: int,
         embedding_cache_cleanup_threshold: int,
         timezone: str,
@@ -272,6 +298,11 @@ class WorkspaceWizard:
             "host": host or "127.0.0.1",
             "port": port,
             "task_scheduler_max_workers": task_scheduler_max_workers,
+            "short_term_max_message_size": short_term_max_message_size,
+            "short_term_context_rounds": short_term_context_rounds,
+            "short_term_compact_rounds": short_term_compact_rounds,
+            "memory_curator_reflection_interval_turns": memory_curator_reflection_interval_turns,
+            "memory_curator_pending_flush_threshold": memory_curator_pending_flush_threshold,
             "embedding_cache_max_entries": embedding_cache_max_entries,
             "embedding_cache_cleanup_threshold": embedding_cache_cleanup_threshold,
             "timezone": timezone or DEFAULT_TIMEZONE,
