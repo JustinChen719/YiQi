@@ -14,14 +14,16 @@ class RerankerModel(BaseModel):
         top_n: int,
         timeout: int = 60,
         retries: int = 3,
-    ):
+    ) -> None:
         super().__init__(name, base_url, api_key, timeout, retries)
+        if top_n <= 0:
+            raise ValueError("Reranker top_n must be greater than 0")
 
-        self.top_n = top_n
+        self.top_n: int = top_n
 
     @classmethod
     def from_config(cls, config: ModelItemConfig) -> "RerankerModel":
-        return RerankerModel(
+        return cls(
             name=config.name,
             base_url=config.base_url,
             api_key=config.api_key,
@@ -45,9 +47,18 @@ class RerankerModel(BaseModel):
         Returns:
             list[dict[str, Any]]: 重排序后的结果列表。
         """
+        normalized_query = query.strip()
+        if not normalized_query:
+            logger.warning(f"[Rerank] Empty query for model {self.name}")
+            return []
+        if not documents:
+            return []
+
         if top_n is None:
             top_n = self.top_n
-        response = self._generate(query, documents, top_n)
+        if top_n <= 0:
+            raise ValueError("top_n must be greater than 0")
+        response = self._generate(normalized_query, documents, min(top_n, len(documents)))
 
         if "usage" in response:
             usage = response["usage"]
@@ -66,6 +77,7 @@ class RerankerModel(BaseModel):
         documents: list[str],
         top_n: int,
     ) -> dict[str, Any]:
+        last_error: Exception | None = None
         for i in range(self.retries):
             try:
                 response = self._client.post(
@@ -80,5 +92,8 @@ class RerankerModel(BaseModel):
                 )
                 return response
             except Exception as e:
+                last_error = e
                 logger.warning(f"[retry:{i+1}/{self.retries}] {self.name} rerank error: {e}")
-        raise Exception(f"{self.name} rerank failed after {self.retries} retries")
+        if last_error is None:
+            raise RuntimeError(f"{self.name} rerank failed after {self.retries} retries")
+        raise RuntimeError(f"{self.name} rerank failed after {self.retries} retries") from last_error

@@ -136,17 +136,17 @@ Assistant: "你之前提到你们在升级会员项目「星穗计划」，最�
   "facts": [
     {{
       "fact": "王强将星穗计划从纸质积分卡升级为小程序会员码。",
-      "fact_type": "UPDATED",
+      "fact_type": "PARTICIPATED_IN",
       "entity_a": "王强",
       "entity_a_type": "Entity:Person",
       "entity_b": "星穗计划",
-      "entity_b_type": "Entity:Product"
+      "entity_b_type": "Entity:Concept"
     }},
     {{
       "fact": "星穗计划的核销流程从人工盖章改为店员扫码。",
-      "fact_type": "UPDATED",
+      "fact_type": "HAS",
       "entity_a": "星穗计划",
-      "entity_a_type": "Entity:Product",
+      "entity_a_type": "Entity:Concept",
       "entity_b": "店员扫码",
       "entity_b_type": "Entity:Concept"
     }},
@@ -202,11 +202,11 @@ Sarah: "Yes, Nina approved the launch budget, but it was this morning, not yeste
   "facts": [
     {{
       "fact": "Nina approved the launch budget.",
-      "fact_type": "APPROVED",
+      "fact_type": "PARTICIPATED_IN",
       "entity_a": "Nina",
       "entity_a_type": "Entity:Person",
-      "entity_b": "Launch budget",
-      "entity_b_type": "Entity:Object"
+      "entity_b": "Launch budget approval",
+      "entity_b_type": "Entity:Event"
     }}
   ],
   "entity_keywords": ["Nina", "launch budget"],

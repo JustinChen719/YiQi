@@ -1,18 +1,15 @@
 from enum import Enum
-from pydantic import BaseModel, Field
 
 
-class EntityType(Enum):
-    """
-    实体类型：定义节点的本质属性
-    """
+class EntityType(str, Enum):
+    """实体类型：定义节点的本质属性。"""
 
-    PERSON = "Entity:Person"  # 具体的人
-    ORG = "Entity:Org"  # 组织、公司、学校、社团
-    LOC = "Entity:Loc"  # 地点、城市、国家、虚拟空间
-    EVENT = "Entity:Event"  # 事件、节日、活动、时间节点
-    OBJECT = "Entity:Object"  # 物品、产品、工具、食物
-    CONCEPT = "Entity:Concept"  # 概念、技能、学科、情感、语言、习惯
+    PERSON = "Entity:Person"
+    ORG = "Entity:Org"
+    LOC = "Entity:Loc"
+    EVENT = "Entity:Event"
+    OBJECT = "Entity:Object"
+    CONCEPT = "Entity:Concept"
 
     @classmethod
     def get_intro(cls) -> str:
@@ -22,7 +19,7 @@ class EntityType(Enum):
         return intro
 
 
-ENTITY_DEFINITIONS = {
+ENTITY_DEFINITIONS: dict[EntityType, str] = {
     EntityType.PERSON: "A specific person with a unique identity.",
     EntityType.ORG: "A group of people with a common purpose or function.",
     EntityType.LOC: "A place or location with specific geographical or virtual coordinates.",
@@ -32,11 +29,8 @@ ENTITY_DEFINITIONS = {
 }
 
 
-class FactType(Enum):
-    """
-    关系类型：定义边（Edge）的语义
-    严格遵循：Entity_A (Subject) -> Fact_Type -> Entity_B (Object)
-    """
+class FactType(str, Enum):
+    """关系类型：定义边（Edge）的语义。"""
 
     IS_A = "IS_A"
     HAS = "HAS"
@@ -57,7 +51,7 @@ class FactType(Enum):
         return intro
 
 
-RELATIONSHIP_DEFINITIONS = {
+RELATIONSHIP_DEFINITIONS: dict[FactType, str] = {
     FactType.IS_A: (
         "Entity A (Instance) is defined as a type of Entity B (Category/Role). "
         "Use for professions, titles, or taxonomic classification."
@@ -99,9 +93,3 @@ RELATIONSHIP_DEFINITIONS = {
         "Use for hometowns, birthplaces, or product origins."
     ),
 }
-
-
-class NEO4JResult(BaseModel):
-    fact_id: str = Field(description="The unique identifier of the fact")
-    entity_a_id: str = Field(description="The unique identifier of entity A")
-    entity_b_id: str = Field(description="The unique identifier of entity B")

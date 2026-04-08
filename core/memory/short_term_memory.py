@@ -9,6 +9,7 @@ from openai.types.chat import (
 
 from core.utils import logger
 from core.model import ReasoningModel
+from core.schemas.memory import MemoryCompactionResult
 from core.configs.prompts.short_term_memory import (
     MEMORY_COMPACTION_SYSTEM_PROMPT,
     build_memory_compaction_user_prompt,
@@ -122,7 +123,7 @@ class ShortTermMemory:
 
         # 压缩消息
         try:
-            response_json = self._reasoning_model.generate_json(
+            response = self._reasoning_model.generate_typed(
                 messages=[
                     {"role": "system", "content": MEMORY_COMPACTION_SYSTEM_PROMPT},
                     {
@@ -132,9 +133,10 @@ class ShortTermMemory:
                             messages_to_compact_text="\n".join(lines),
                         ),
                     },
-                ]
+                ],
+                schema=MemoryCompactionResult,
             )
-            self._last_compacted_context = response_json["content"]
+            self._last_compacted_context = response.content
         except Exception as e:
             logger.error(f"Error compacting messages: error={e}")
             return

@@ -1,10 +1,13 @@
 import json
-from typing import Any
+from typing import Any, TypeVar
 from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
+from pydantic import BaseModel, ValidationError
 
 from core.schemas.config import ModelItemConfig
 from core.model.base_message_model import BaseMessageModel
 from core.utils.logger import logger
+
+SchemaType = TypeVar("SchemaType", bound=BaseModel)
 
 
 class ReasoningModel(BaseMessageModel):
@@ -15,7 +18,7 @@ class ReasoningModel(BaseMessageModel):
         api_key: str,
         timeout: int = 60,
         retries: int = 3,
-    ):
+    ) -> None:
         super().__init__(
             name=name,
             base_url=base_url,
@@ -27,7 +30,7 @@ class ReasoningModel(BaseMessageModel):
 
     @classmethod
     def from_config(cls, config: ModelItemConfig) -> "ReasoningModel":
-        return ReasoningModel(
+        return cls(
             name=config.name,
             base_url=config.base_url,
             api_key=config.api_key,
@@ -69,3 +72,15 @@ class ReasoningModel(BaseMessageModel):
             return json_content
         except json.JSONDecodeError as e:
             raise ValueError(f"Invalid JSON response content: {content}") from e
+
+    def generate_typed(
+        self,
+        messages: list[ChatCompletionMessageParam],
+        schema: type[SchemaType],
+        enable_thinking: bool | None = None,
+    ) -> SchemaType:
+        json_content = self.generate_json(messages=messages, enable_thinking=enable_thinking)
+        try:
+            return schema.model_validate(json_content)
+        except ValidationError as e:
+            raise ValueError(f"Invalid structured response for {schema.__name__}: {e}") from e

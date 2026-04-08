@@ -4,8 +4,7 @@ from neo4j import GraphDatabase
 
 from core.utils import logger
 from core.schemas.config import Neo4jConfig
-from core.schemas.memory import Fact
-from core.schemas.neo4j import NEO4JResult, EntityType, FactType
+from core.schemas.memory import EntityType, Fact, FactType, Neo4jResult
 
 
 class GraphStore:
@@ -42,7 +41,7 @@ class GraphStore:
         entity_a_type: EntityType,
         entity_b: str,
         entity_b_type: EntityType,
-    ) -> NEO4JResult | None:
+    ) -> Neo4jResult | None:
         """
         创建一个新的事实节点，连接两个实体节点。
 
@@ -55,7 +54,7 @@ class GraphStore:
             entity_b_type (EntityType): 实体B的类型。
 
         Returns:
-            NEO4JResult | None: 包含新创建的事实ID、实体A ID和实体B ID的结果，或None表示失败。
+            Neo4jResult | None: 包含新创建的事实ID、实体A ID和实体B ID的结果，或None表示失败。
         """
         normalized_fact = fact.strip()
         normalized_entity_a = entity_a.strip()
@@ -97,7 +96,7 @@ class GraphStore:
                 record = result.single()
                 if record:
                     logger.debug(f"[Create Fact] Success: id={record['id']}")
-                    return NEO4JResult(
+                    return Neo4jResult(
                         fact_id=record["id"],
                         entity_a_id=record["entity_a_id"],
                         entity_b_id=record["entity_b_id"],
@@ -117,7 +116,7 @@ class GraphStore:
         entity_a_type: EntityType,
         entity_b: str,
         entity_b_type: EntityType,
-    ) -> NEO4JResult | None:
+    ) -> Neo4jResult | None:
         """
         更新现有的事实节点。
 
@@ -131,7 +130,7 @@ class GraphStore:
             entity_b_type (EntityType): 实体B的类型。
 
         Returns:
-            NEO4JResult | None: 包含更新后的事实ID、实体A ID和实体B ID的结果，或None表示失败。
+            Neo4jResult | None: 包含更新后的事实ID、实体A ID和实体B ID的结果，或None表示失败。
         """
         normalized_fact_id = fact_id.strip()
         normalized_fact = fact.strip()
@@ -165,7 +164,7 @@ class GraphStore:
                 record = result.single()
                 if record:
                     logger.debug(f"[Update Fact] Success: id={record['id']}")
-                    return NEO4JResult(
+                    return Neo4jResult(
                         fact_id=record["id"],
                         entity_a_id=record["entity_a_id"],
                         entity_b_id=record["entity_b_id"],
@@ -184,7 +183,7 @@ class GraphStore:
         entity_a_type: EntityType,
         entity_b: str,
         entity_b_type: EntityType,
-    ) -> NEO4JResult | None:
+    ) -> Neo4jResult | None:
         """
         删除指定的事实节点。
 
@@ -197,7 +196,7 @@ class GraphStore:
             entity_b_type (EntityType): 实体B的类型。
 
         Returns:
-            NEO4JResult | None: 包含被删除的事实ID、实体A ID和实体B ID的结果，或None表示失败。
+            Neo4jResult | None: 包含被删除的事实ID、实体A ID和实体B ID的结果，或None表示失败。
         """
         normalized_fact_id = fact_id.strip()
         normalized_entity_a = entity_a.strip()
@@ -228,7 +227,7 @@ class GraphStore:
                 record = result.single()
                 if record:
                     logger.debug(f"[Delete Fact] Success: id={record['id']}")
-                    return NEO4JResult(
+                    return Neo4jResult(
                         fact_id=record["id"],
                         entity_a_id=record["entity_a_id"],
                         entity_b_id=record["entity_b_id"],

@@ -16,15 +16,29 @@ class BaseModel(ABC):
         timeout: int,
         retries: int,
     ) -> None:
-        self.name = name
-        self.base_url = base_url
-        self.api_key = api_key
-        self.timeout = timeout
-        self.retries = retries
+        normalized_name = name.strip()
+        normalized_base_url = base_url.strip()
+        normalized_api_key = api_key.strip()
+        if not normalized_name:
+            raise ValueError("Model name must be non-empty")
+        if not normalized_base_url:
+            raise ValueError("Model base_url must be non-empty")
+        if not normalized_api_key:
+            raise ValueError("Model api_key must be non-empty")
+        if timeout <= 0:
+            raise ValueError("Model timeout must be greater than 0")
+        if retries <= 0:
+            raise ValueError("Model retries must be greater than 0")
+
+        self.name: str = normalized_name
+        self.base_url: str = normalized_base_url
+        self.api_key: str = normalized_api_key
+        self.timeout: int = timeout
+        self.retries: int = retries
 
         self._client = OpenAI(
-            base_url=base_url,
-            api_key=api_key,
+            base_url=normalized_base_url,
+            api_key=normalized_api_key,
             timeout=timeout,
         )
 

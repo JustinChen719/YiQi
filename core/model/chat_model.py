@@ -10,7 +10,7 @@ class ChatModel(BaseMessageModel):
         api_key: str,
         timeout: int = 60,
         retries: int = 3,
-    ):
+    ) -> None:
         super().__init__(
             name=name,
             base_url=base_url,
@@ -22,7 +22,7 @@ class ChatModel(BaseMessageModel):
 
     @classmethod
     def from_config(cls, config: ModelItemConfig) -> "ChatModel":
-        return ChatModel(
+        return cls(
             name=config.name,
             base_url=config.base_url,
             api_key=config.api_key,

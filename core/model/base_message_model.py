@@ -16,7 +16,7 @@ class BaseMessageModel(BaseModel):
         enable_thinking: bool,
         timeout: int = 60,
         retries: int = 3,
-    ):
+    ) -> None:
         super().__init__(name, base_url, api_key, timeout, retries)
         self._enable_thinking = enable_thinking
 
@@ -112,6 +112,7 @@ class BaseMessageModel(BaseModel):
         enable_thinking: bool | None = None,
         response_format: ResponseFormat | Omit = Omit(),
     ) -> ChatCompletion | Stream[ChatCompletionChunk]:
+        last_error: Exception | None = None
         for i in range(self.retries):
             try:
                 return self._client.chat.completions.create(
@@ -125,5 +126,8 @@ class BaseMessageModel(BaseModel):
                     response_format=response_format,
                 )
             except Exception as e:
+                last_error = e
                 logger.warning(f"[retry:{i+1}/{self.retries}] {self.name} error: {e}")
-        raise Exception(f"{self.name} failed after {self.retries} retries")
+        if last_error is None:
+            raise RuntimeError(f"{self.name} failed after {self.retries} retries")
+        raise RuntimeError(f"{self.name} failed after {self.retries} retries") from last_error

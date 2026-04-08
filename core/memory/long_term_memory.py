@@ -1,6 +1,13 @@
 from core.utils import logger, time
-from core.schemas.neo4j import EntityType, FactType
-from core.schemas.memory import Action, Fact, Entity
+from core.schemas.memory import (
+    Action,
+    Entity,
+    EntityType,
+    Fact,
+    FactType,
+    MemoryExtractionResult,
+    MemoryUpdateResult,
+)
 from core.memory.memory_action_executor import MemoryActionExecutor
 from core.memory.backends.qdrant import VectorStore
 from core.memory.backends.neo4j import GraphStore
@@ -86,17 +93,17 @@ class LongTermMemory:
                 recent_conversation_text=conversation_text,
                 current_user_input_text=user_input,
             )
-            response_json = self._reasoning_model.generate_json(
+            response = self._reasoning_model.generate_typed(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": extraction_user_prompt},
                 ],
+                schema=MemoryExtractionResult,
                 enable_thinking=False,
             )
-            for fact in response_json.get("facts", []):
-                facts.append(Fact.from_flat_payload(fact))
-            entity_keywords = response_json.get("entity_keywords", [])
-            fact_keywords = response_json.get("fact_keywords", [])
+            facts = [fact_payload.to_fact() for fact_payload in response.facts]
+            entity_keywords = response.entity_keywords
+            fact_keywords = response.fact_keywords
         except Exception as e:
             logger.error(f"Error extracting facts: {e}")
             return [], [], []
@@ -235,19 +242,15 @@ class LongTermMemory:
                 new_extracted_facts_text=new_extracted_facts_text,
             )
 
-            update_response_json = self._reasoning_model.generate_json(
+            update_response = self._reasoning_model.generate_typed(
                 messages=[
                     {"role": "system", "content": update_system_prompt},
                     {"role": "user", "content": update_user_prompt},
                 ],
+                schema=MemoryUpdateResult,
                 enable_thinking=False,
             )
-            parsed_actions: list[Action] = []
-            for action_json in update_response_json["actions"]:
-                try:
-                    parsed_actions.append(Action(**action_json))
-                except Exception as e:
-                    logger.error(f"Error parsing update memory action {action_json}: {e}")
+            parsed_actions: list[Action] = update_response.actions
         except Exception as e:
             logger.error(f"Error getting update memory actions: {e}")
             return []
