@@ -56,10 +56,10 @@ The result should be good enough that the original messages can be deleted and r
 
 
 MEMORY_COMPACTION_USER_PROMPT = """
-[Previous Compacted Memory Text]
+[Previous Compacted Memory]
 {previous_compacted_memory_text}
 
-[Messages To Compact Text]
+[Messages To Compact]
 {messages_to_compact_text}
 """
 

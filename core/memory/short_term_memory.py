@@ -138,7 +138,14 @@ class ShortTermMemory:
             )
             self._last_compacted_context = response.content
         except Exception as e:
-            logger.error(f"Error compacting messages: error={e}")
+            logger.error(
+                "Short-term memory compaction failed: "
+                f"schema=MemoryCompactionResult, "
+                f"message_count_to_compact={len(messages_to_compact)}, "
+                f"compacted_context_length={len(self._last_compacted_context)}, "
+                f"error_type={type(e).__name__}, "
+                f"error={e}"
+            )
             return
 
         # 重新装填上下文消息

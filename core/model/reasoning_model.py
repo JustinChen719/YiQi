@@ -83,4 +83,12 @@ class ReasoningModel(BaseMessageModel):
         try:
             return schema.model_validate(json_content)
         except ValidationError as e:
-            raise ValueError(f"Invalid structured response for {schema.__name__}: {e}") from e
+            compact_errors = e.errors(include_context=False, include_input=False, include_url=False)[:3]
+            logger.error(
+                "Structured response validation failed: "
+                f"schema={schema.__name__}, "
+                f"message_count={len(messages)}, "
+                f"json_keys={list(json_content.keys()) if isinstance(json_content, dict) else type(json_content).__name__}, "
+                f"sample_errors={compact_errors}"
+            )
+            raise ValueError(f"Invalid structured response for {schema.__name__}: {compact_errors}") from e

@@ -105,7 +105,14 @@ class LongTermMemory:
             entity_keywords = response.entity_keywords
             fact_keywords = response.fact_keywords
         except Exception as e:
-            logger.error(f"Error extracting facts: {e}")
+            logger.error(
+                "Long-term memory extraction failed: "
+                f"schema=MemoryExtractionResult, "
+                f"recent_conversation_length={len(conversation_text)}, "
+                f"user_input_length={len(user_input)}, "
+                f"error_type={type(e).__name__}, "
+                f"error={e}"
+            )
             return [], [], []
 
         return facts, entity_keywords, fact_keywords
@@ -129,19 +136,39 @@ class LongTermMemory:
         related_existing_facts: dict[str, Fact] = {}
         logger.debug(f"Extracted facts: {facts}")
         for extracted_fact in facts:
-            embeddings = self._embedding_model.generate([extracted_fact.entity_a.name, extracted_fact.entity_b.name])
-            entity_a_embedding = embeddings[0]
-            entity_b_embedding = embeddings[1]
-            related_entities_a = self._vector_store.search(
-                collection_name=self.entity_collection_name,
-                query_vector=entity_a_embedding,
-                score_threshold=0.75,
-            )
-            related_entities_b = self._vector_store.search(
-                collection_name=self.entity_collection_name,
-                query_vector=entity_b_embedding,
-                score_threshold=0.75,
-            )
+            try:
+                embeddings = self._embedding_model.generate([extracted_fact.entity_a.name, extracted_fact.entity_b.name])
+                entity_a_embedding = embeddings[0]
+                entity_b_embedding = embeddings[1]
+            except Exception as e:
+                logger.error(
+                    "Skip long-term memory fact due to embedding failure: "
+                    f"fact={extracted_fact}, "
+                    f"error_type={type(e).__name__}, "
+                    f"error={e}"
+                )
+                continue
+
+            try:
+                related_entities_a = self._vector_store.search(
+                    collection_name=self.entity_collection_name,
+                    query_vector=entity_a_embedding,
+                    score_threshold=0.75,
+                )
+                related_entities_b = self._vector_store.search(
+                    collection_name=self.entity_collection_name,
+                    query_vector=entity_b_embedding,
+                    score_threshold=0.75,
+                )
+            except Exception as e:
+                logger.error(
+                    "Skip long-term memory fact due to entity retrieval failure: "
+                    f"fact={extracted_fact}, "
+                    f"error_type={type(e).__name__}, "
+                    f"error={e}"
+                )
+                continue
+
             logger.debug(
                 f"Retrieved related entities A （{extracted_fact.entity_a.name}）: {len(related_entities_a)}, {related_entities_a}"
             )
@@ -157,15 +184,27 @@ class LongTermMemory:
                     if related_entity_a.name == related_entity_b.name:
                         continue
 
-                    retrieved_facts = self._graph_store.search(
-                        fact_id=None,
-                        fact=None,
-                        fact_type=extracted_fact.fact_type,
-                        entity_a=related_entity_a.name,
-                        entity_a_type=related_entity_a.type,
-                        entity_b=related_entity_b.name,
-                        entity_b_type=related_entity_b.type,
-                    )
+                    try:
+                        retrieved_facts = self._graph_store.search(
+                            fact_id=None,
+                            fact=None,
+                            fact_type=extracted_fact.fact_type,
+                            entity_a=related_entity_a.name,
+                            entity_a_type=related_entity_a.type,
+                            entity_b=related_entity_b.name,
+                            entity_b_type=related_entity_b.type,
+                        )
+                    except Exception as e:
+                        logger.error(
+                            "Skip related-fact retrieval for entity pair: "
+                            f"fact_type={extracted_fact.fact_type.value}, "
+                            f"entity_a={related_entity_a.name}, "
+                            f"entity_b={related_entity_b.name}, "
+                            f"error_type={type(e).__name__}, "
+                            f"error={e}"
+                        )
+                        continue
+
                     related_existing_facts.update({fact.id: fact for fact in retrieved_facts if fact.id})
 
                     logger.debug(
@@ -194,7 +233,13 @@ class LongTermMemory:
                 continue
 
             try:
-                fact_index = int(action.fact_id)
+                mapped_fact_id = action.fact_id.strip()
+                if mapped_fact_id in related_existing_facts_id_map:
+                    action.fact_id = mapped_fact_id
+                    valid_update_memory_actions.append(action)
+                    continue
+
+                fact_index = int(mapped_fact_id)
                 if fact_index < 0:
                     raise ValueError("fact_id must be non-negative")
                 action.fact_id = related_existing_facts_id_map[fact_index]
@@ -206,7 +251,16 @@ class LongTermMemory:
             logger.debug("No valid update memory actions after fact_id mapping")
             return
 
-        self._action_executor.execute(actions=valid_update_memory_actions)
+        try:
+            self._action_executor.execute(actions=valid_update_memory_actions)
+        except Exception as e:
+            logger.error(
+                "Long-term memory action execution failed: "
+                f"action_count={len(valid_update_memory_actions)}, "
+                f"error_type={type(e).__name__}, "
+                f"error={e}"
+            )
+            return
 
     def _get_update_memory_actions(
         self,
@@ -252,7 +306,15 @@ class LongTermMemory:
             )
             parsed_actions: list[Action] = update_response.actions
         except Exception as e:
-            logger.error(f"Error getting update memory actions: {e}")
+            logger.error(
+                "Long-term memory update-action generation failed: "
+                f"schema=MemoryUpdateResult, "
+                f"existing_entity_count={len(existing_entities)}, "
+                f"existing_fact_count={len(existing_facts)}, "
+                f"extracted_fact_count={len(extracted_facts)}, "
+                f"error_type={type(e).__name__}, "
+                f"error={e}"
+            )
             return []
 
         return parsed_actions
@@ -322,12 +384,21 @@ class LongTermMemory:
 
             matched_entities_map: dict[str, Entity] = {}
             for embedding in entity_embeddings:
-                retrieved_entities = self._vector_store.search(
-                    collection_name=self.entity_collection_name,
-                    query_vector=embedding,
-                    limit=max(1, max_entity_search_results),
-                    score_threshold=entity_score_threshold,
-                )
+                try:
+                    retrieved_entities = self._vector_store.search(
+                        collection_name=self.entity_collection_name,
+                        query_vector=embedding,
+                        limit=max(1, max_entity_search_results),
+                        score_threshold=entity_score_threshold,
+                    )
+                except Exception as e:
+                    logger.error(
+                        "Entity recall vector search failed: "
+                        f"error_type={type(e).__name__}, "
+                        f"error={e}"
+                    )
+                    continue
+
                 for entity in retrieved_entities:
                     matched_entities_map[f"{entity.name}|{entity.type.value}"] = entity
 
@@ -338,10 +409,19 @@ class LongTermMemory:
                 f"matched_entities={matched_entities}"
             )
             if matched_entities:
-                entity_results = self._graph_store.search_neighbors(
-                    entities=[(entity.name, entity.type) for entity in matched_entities],
-                    limit=max(1, max_neighbor_facts),
-                )
+                try:
+                    entity_results = self._graph_store.search_neighbors(
+                        entities=[(entity.name, entity.type) for entity in matched_entities],
+                        limit=max(1, max_neighbor_facts),
+                    )
+                except Exception as e:
+                    logger.error(
+                        "Entity recall graph lookup failed: "
+                        f"matched_entity_count={len(matched_entities)}, "
+                        f"error_type={type(e).__name__}, "
+                        f"error={e}"
+                    )
+                    entity_results = []
                 logger.debug("Entity recall neighbor lookup complete: " f"entity_result_count={len(entity_results)}")
 
         # 2.2 通过事实关键词检索已有的相关事实以及其关联实体
@@ -359,12 +439,22 @@ class LongTermMemory:
 
             fact_ids: list[str] = []
             for embedding in fact_embeddings:
-                for fact_id in self._vector_store.search_ids(
-                    collection_name=self.fact_collection_name,
-                    query_vector=embedding,
-                    limit=max(1, max_fact_search_results),
-                    score_threshold=fact_score_threshold,
-                ):
+                try:
+                    retrieved_fact_ids = self._vector_store.search_ids(
+                        collection_name=self.fact_collection_name,
+                        query_vector=embedding,
+                        limit=max(1, max_fact_search_results),
+                        score_threshold=fact_score_threshold,
+                    )
+                except Exception as e:
+                    logger.error(
+                        "Fact recall vector search failed: "
+                        f"error_type={type(e).__name__}, "
+                        f"error={e}"
+                    )
+                    continue
+
+                for fact_id in retrieved_fact_ids:
                     if fact_id not in fact_ids:
                         fact_ids.append(fact_id)
             logger.debug(
@@ -372,7 +462,16 @@ class LongTermMemory:
             )
 
             if fact_ids:
-                fact_results = self._graph_store.search_by_fact_ids(fact_ids=fact_ids)
+                try:
+                    fact_results = self._graph_store.search_by_fact_ids(fact_ids=fact_ids)
+                except Exception as e:
+                    logger.error(
+                        "Fact recall graph lookup failed: "
+                        f"fact_id_count={len(fact_ids)}, "
+                        f"error_type={type(e).__name__}, "
+                        f"error={e}"
+                    )
+                    fact_results = []
                 logger.debug("Fact recall graph lookup complete: " f"fact_result_count={len(fact_results)}")
 
         # 3 合并结果

@@ -63,11 +63,17 @@ class ContextModule:
         """
         # 获取当前可见的短期记忆和最近一次压缩结果，供后续提取与组装 context text 使用。
         context_messages, last_compacted_context_text = self._short_term_memory.get_context()
+        recent_conversation_text_for_memory: str = message.render(
+            messages=context_messages,
+            user_config=self._user_config,
+            yiqi_config=self._yiqi_config,
+            trace=False,  # 记忆抽取链路避免把工具轨迹等调试信息混入 extraction 输入，保证 source integrity。
+        )
         recent_conversation_text: str = message.render(
             messages=context_messages,
             user_config=self._user_config,
             yiqi_config=self._yiqi_config,
-            trace=True,
+            trace=True,  # 对话主上下文仍保留 trace=True，维持现有可解释性与调试可观测性。
         )
 
         # 先统一提取本轮事实与召回关键词，后续的 add / recall 共用这份结果。
@@ -75,7 +81,7 @@ class ContextModule:
             group_name=TaskGroupName.CONTEXT,
             task_name="context_module.long_term_memory.extract_facts",
             task_fn=self._long_term_memory.extract_facts,
-            conversation_text=recent_conversation_text,
+            conversation_text=recent_conversation_text_for_memory,
             user_input=user_input,
             wait_policy=TaskWaitPolicy.IMMEDIATE,
         ).result()

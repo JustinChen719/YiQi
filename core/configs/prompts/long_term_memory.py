@@ -356,7 +356,7 @@ For each **New Fact**, check if an edge exists between the **Subject** and **Obj
 - **Action**: **MERGE** the information. Do not simply replace it unless the old info is completely obsolete.
 - **Schema Rules**:
   - `type`: "UPDATE"
-  - `fact_id`: **MUST** be the exact ID of the *existing* edge.
+  - `fact_id`: **MUST** be the exact ID token of the *existing* edge.
   - `fact`: A comprehensive sentence combining the **Old Fact** and **New Fact**.
   - `old_fact`: The content of the existing edge.
 
@@ -377,7 +377,7 @@ For each **New Fact**, check if an edge exists between the **Subject** and **Obj
 - **Action**: Remove the edge.
 - **Schema Rules**:
   - `type`: "DELETE"
-  - `fact_id`: **MUST** be the exact ID of the *existing* edge.
+  - `fact_id`: **MUST** be the exact ID token of the *existing* edge.
   - `fact`: The reason for deletion (the new fact).
   - `old_fact`: The content of the edge being deleted.
 
@@ -399,9 +399,10 @@ For each **New Fact**, check if an edge exists between the **Subject** and **Obj
    - If the two blocks conflict, treat **[New Extracted Facts]** as the latest candidate evidence and decide whether to `ADD`, `UPDATE`, `DELETE`, or ignore.
 
 3. **ID BINDING (CRITICAL FOR DB SYNC)**:
-   - **UPDATE / DELETE**: You **MUST** use the exact `UUID` found in the **[Current Graph State]** for the `fact_id` field.
-   - **ADD**: The `fact_id` **MUST** be `null`. Do NOT generate a new UUID yourself; the database will handle it.
-   - **NEVER** reuse a UUID for a completely different relationship (Relationship Type mismatch).
+   - **UPDATE / DELETE**: You **MUST** use the exact `ID` token found in the **[Current Graph State]** for the `fact_id` field.
+   - The `ID` token may be a remapped short index (e.g. "0", "1", "2") rather than a UUID.
+   - **ADD**: The `fact_id` **MUST** be `null`. Do NOT generate a new ID yourself.
+   - **NEVER** invent or reuse an ID for a completely different relationship (Relationship Type mismatch).
 
 4. **TOPOLOGY PRESERVATION (STRUCTURED DATA)**:
    - Your output `Action` object must be self-contained.
@@ -432,7 +433,7 @@ Return a single JSON object with an "actions" list.
   "actions": [
     {{
       "type": "ADD | UPDATE | DELETE",
-      "fact_id": "string (UUID) or null",
+      "fact_id": "string (ID from [Current Graph State]) or null",
       "fact": "string (The content)",
       "fact_type": "string (Relationship)",
       "entity_a": "string",
@@ -450,8 +451,8 @@ Return a single JSON object with an "actions" list.
 *Context: User provides an update on their skills and current location.*
 
 **[Current Graph State]**
-- [ID: uuid-101] [HAS] User(Entity:Person) -> Python(Entity:Concept) : User knows basic Python syntax.
-- [ID: uuid-102] [LOCATED_AT] User(Entity:Person) -> San Francisco(Entity:Loc) : User lives in downtown SF.
+- [ID: 0] [HAS] User(Entity:Person) -> Python(Entity:Concept) : User knows basic Python syntax.
+- [ID: 1] [LOCATED_AT] User(Entity:Person) -> San Francisco(Entity:Loc) : User lives in downtown SF.
 
 **[New Extracted Facts]**
 - [HAS] User(Entity:Person) -> Python(Entity:Concept) : User has mastered Python async programming.
@@ -463,7 +464,7 @@ Return a single JSON object with an "actions" list.
   "actions": [
     {{
       "type": "UPDATE",
-      "fact_id": "uuid-101",
+      "fact_id": "0",
       "fact": "User has mastered Python async programming (previously knew basic syntax)",
       "fact_type": "HAS",
       "entity_a": "User",
@@ -529,8 +530,8 @@ Return a single JSON object with an "actions" list.
 *Context: Alice changes jobs and clarifies a misunderstanding about her relationship with Bob.*
 
 **[Current Graph State]**
-- [ID: uuid-205] [MEMBER_OF] Alice(Entity:Person) -> Google(Entity:Org) : Alice is a Senior Engineer at Google.
-- [ID: uuid-206] [DISLIKES] Alice(Entity:Person) -> Bob(Entity:Person) : Alice finds Bob annoying.
+- [ID: 0] [MEMBER_OF] Alice(Entity:Person) -> Google(Entity:Org) : Alice is a Senior Engineer at Google.
+- [ID: 1] [DISLIKES] Alice(Entity:Person) -> Bob(Entity:Person) : Alice finds Bob annoying.
 
 **[New Extracted Facts]**
 - [MEMBER_OF] Alice(Entity:Person) -> Google(Entity:Org) : Alice left Google yesterday.
@@ -542,7 +543,7 @@ Return a single JSON object with an "actions" list.
   "actions": [
     {{
       "type": "DELETE",
-      "fact_id": "uuid-205",
+      "fact_id": "0",
       "fact": "Alice left Google",
       "fact_type": "MEMBER_OF",
       "entity_a": "Alice",
@@ -564,7 +565,7 @@ Return a single JSON object with an "actions" list.
     }},
     {{
       "type": "DELETE",
-      "fact_id": "uuid-206",
+      "fact_id": "1",
       "fact": "Relationship changed: Alice and Bob resolved issues and are friends now",
       "fact_type": "DISLIKES",
       "entity_a": "Alice",
@@ -579,13 +580,13 @@ Return a single JSON object with an "actions" list.
 
 
 UPDATE_MEMORY_USER_PROMPT = """
-[Current Graph State Text]
+[Current Graph State]
 {current_graph_state_text}
 
-[Existing Entity Instances Text]
+[Existing Entity Instances]
 {existing_entity_instances_text}
 
-[New Extracted Facts Text]
+[New Extracted Facts]
 {new_extracted_facts_text}
 
 Generate the JSON response by applying the system rules to the context blocks above.
