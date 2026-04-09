@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,24 +11,18 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from core.schemas.interface.gateway import EventType, GatewayEvent, GatewayRequest, SourceType
-from core.interface.web.ws_protocol import (
-    WsUserMessage,
-    ack_message,
-    delta_message,
-    done_message,
-    error_message,
-    parse_client_message,
-    system_message,
-)
+from core.interface.web.ws_protocol import WsUserMessage, build_ws_event, parse_client_message
+from core.schemas.interface.gateway import (GatewayEvent, GatewayEventChannel, GatewayEventName, GatewayRequest,
+                                            SourceType)
 from core.utils import logger
 
 if TYPE_CHECKING:
     from core.interface.gateway import Gateway
 
-
-STATIC_DIR = Path(__file__).resolve().parent / "static"
-INDEX_PATH = STATIC_DIR / "index.html"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+WEB_DIST_DIR = REPO_ROOT / "web" / "dist"
+WEB_ASSETS_DIR = WEB_DIST_DIR / "assets"
+INDEX_PATH = WEB_DIST_DIR / "index.html"
 
 
 @dataclass
@@ -37,17 +32,30 @@ class WebSocketConnectionContext:
     connection_id: str
     queue: asyncio.Queue[WsUserMessage | None]
     loop: asyncio.AbstractEventLoop
+    event_seq: int = 0
     in_flight: bool = False
     client_gone: bool = False
 
 
 class WebRouter:
-    static_dir = STATIC_DIR
+    assets_dir = WEB_ASSETS_DIR
     # 显式全局串行锁：所有聊天请求都必须依次进入 Agent。
     _chat_lock: asyncio.Lock | None = None
 
     @classmethod
+    def ensure_dist_ready(cls) -> None:
+        if not INDEX_PATH.exists():
+            raise RuntimeError(
+                f"Frontend dist not found: missing {INDEX_PATH}. Please run `npm run build` in /web first."
+            )
+        if not cls.assets_dir.exists():
+            raise RuntimeError(
+                f"Frontend assets not found: missing {cls.assets_dir}. Please run `npm run build` in /web first."
+            )
+
+    @classmethod
     def create(cls, gateway: "Gateway") -> APIRouter:
+        cls.ensure_dist_ready()
         router: APIRouter = APIRouter()
 
         @router.get("/")
@@ -82,7 +90,12 @@ class WebRouter:
         # 这里只返回连接标识，当前并不承诺隔离会话上下文。
         await cls._send_ws_payload(
             connection,
-            system_message("connected", {"session_id": connection.connection_id}),
+            cls._local_event(
+                connection=connection,
+                channel=GatewayEventChannel.SESSION,
+                event=GatewayEventName.SESSION_READY,
+                data={"session_id": connection.connection_id},
+            ),
         )
 
         worker_task = asyncio.create_task(cls._run_connection_worker(connection=connection, gateway=gateway))
@@ -105,24 +118,34 @@ class WebRouter:
             raw_text = await connection.websocket.receive_text()
             inbound, error = parse_client_message(raw_text)
             if error:
-                if not await cls._send_ws_payload(connection, error_message(None, "bad_request", error)):
-                    return
-                continue
-
-            if inbound is None or not await cls._send_ws_payload(connection, ack_message(inbound.request_id)):
-                return
-            if cls._should_mark_as_queued(connection):
                 if not await cls._send_ws_payload(
                     connection,
-                    system_message(
-                        "queued",
-                        {
-                            "request_id": inbound.request_id,
-                            "queue_size": connection.queue.qsize() + 1,
-                        },
+                    cls._local_event(
+                        connection=connection,
+                        channel=GatewayEventChannel.ERROR,
+                        event=GatewayEventName.ERROR,
+                        data={"code": "bad_request", "message": error},
                     ),
                 ):
                     return
+                continue
+
+            if inbound is None:
+                return
+
+            queue_size = connection.queue.qsize() + 1
+            if not await cls._send_ws_payload(
+                connection,
+                cls._local_event(
+                    connection=connection,
+                    channel=GatewayEventChannel.CHAT,
+                    event=GatewayEventName.CHAT_ACCEPTED,
+                    request_id=inbound.request_id,
+                    turn_id=inbound.request_id,
+                    data={"queue_size": queue_size, "queued": cls._should_mark_as_queued(connection)},
+                ),
+            ):
+                return
             await connection.queue.put(inbound)
 
     @classmethod
@@ -140,10 +163,6 @@ class WebRouter:
             connection.in_flight = True
             try:
                 async with cls._get_chat_lock():
-                    await cls._send_ws_payload(
-                        connection,
-                        system_message("processing", {"request_id": inbound.request_id}),
-                    )
                     await cls._stream_gateway_events(
                         connection=connection,
                         gateway=gateway,
@@ -169,6 +188,7 @@ class WebRouter:
                     input_text=inbound.text,
                     source=SourceType.WEB,
                     session_id=connection.connection_id,
+                    request_id=inbound.request_id,
                 )
                 for event in gateway.handle_web_request(request=request):
                     connection.loop.call_soon_threadsafe(out_queue.put_nowait, event)
@@ -184,7 +204,14 @@ class WebRouter:
             logger.error(f"Failed to stream gateway events request_id={inbound.request_id}: {e}")
             await cls._send_ws_payload(
                 connection,
-                error_message(inbound.request_id, "internal_error", "Failed to stream response"),
+                cls._local_event(
+                    connection=connection,
+                    channel=GatewayEventChannel.ERROR,
+                    event=GatewayEventName.ERROR,
+                    request_id=inbound.request_id,
+                    turn_id=inbound.request_id,
+                    data={"code": "internal_error", "message": "Failed to stream response"},
+                ),
             )
         finally:
             await producer_task
@@ -197,43 +224,63 @@ class WebRouter:
         request_id: str,
         sentinel: object,
     ) -> None:
-        done_sent = False
-        has_error = False
+        terminal_sent = False
         while True:
-            # 顺序消费 Gateway 事件，并映射成前端约定的 WebSocket 消息协议。
-            # 若连接已经断开，则继续消费直到结束，但不再尝试向客户端发送。
             item: GatewayEvent | Exception | object = await out_queue.get()
             if item is sentinel:
-                if not done_sent and not has_error:
-                    await cls._send_ws_payload(connection, done_message(request_id))
+                if not terminal_sent:
+                    await cls._send_ws_payload(
+                        connection,
+                        cls._local_event(
+                            connection=connection,
+                            channel=GatewayEventChannel.CHAT,
+                            event=GatewayEventName.CHAT_ABORTED,
+                            request_id=request_id,
+                            turn_id=request_id,
+                            terminal=True,
+                            data={"code": "stream_closed", "message": "Gateway stream ended without terminal event"},
+                        ),
+                    )
                 return
 
             if isinstance(item, Exception):
-                await cls._send_ws_payload(connection, error_message(request_id, "internal_error", str(item)))
+                await cls._send_ws_payload(
+                    connection,
+                    cls._local_event(
+                        connection=connection,
+                        channel=GatewayEventChannel.ERROR,
+                        event=GatewayEventName.ERROR,
+                        request_id=request_id,
+                        turn_id=request_id,
+                        data={"code": "internal_error", "message": str(item)},
+                    ),
+                )
+                await cls._send_ws_payload(
+                    connection,
+                    cls._local_event(
+                        connection=connection,
+                        channel=GatewayEventChannel.CHAT,
+                        event=GatewayEventName.CHAT_ABORTED,
+                        request_id=request_id,
+                        turn_id=request_id,
+                        terminal=True,
+                        data={"code": "internal_error", "message": str(item)},
+                    ),
+                )
                 return
 
             if not isinstance(item, GatewayEvent):
                 continue
-            event: GatewayEvent = item
-            if event.type == EventType.DELTA:
-                await cls._send_ws_payload(connection, delta_message(request_id, event.content))
+
+            if terminal_sent and item.terminal:
+                logger.warning(f"ws.stream.skip duplicate_terminal request_id={request_id} event={item.event.value}")
                 continue
 
-            if event.type == EventType.DONE:
-                await cls._send_ws_payload(connection, done_message(request_id))
-                done_sent = True
-                continue
+            if not await cls._send_ws_payload(connection, item):
+                return
 
-            if event.type == EventType.ERROR:
-                await cls._send_ws_payload(connection, error_message(request_id, "dispatch_error", event.content))
-                has_error = True
-                continue
-
-            if event.type == EventType.SYSTEM:
-                await cls._send_ws_payload(
-                    connection,
-                    system_message("gateway", {"request_id": request_id, "message": event.content}),
-                )
+            if item.terminal:
+                terminal_sent = True
 
     @staticmethod
     def _mark_connection_closed(connection: WebSocketConnectionContext) -> None:
@@ -257,3 +304,31 @@ class WebRouter:
         except RuntimeError:
             cls._mark_connection_closed(connection)
             return False
+
+    @classmethod
+    def _next_local_seq(cls, connection: WebSocketConnectionContext) -> int:
+        connection.event_seq += 1
+        return connection.event_seq
+
+    @classmethod
+    def _local_event(
+        cls,
+        *,
+        connection: WebSocketConnectionContext,
+        channel: GatewayEventChannel,
+        event: GatewayEventName,
+        request_id: str | None = None,
+        turn_id: str | None = None,
+        terminal: bool = False,
+        data: dict[str, object] | None = None,
+    ) -> GatewayEvent:
+        return build_ws_event(
+            channel=channel,
+            event=event,
+            request_id=request_id,
+            turn_id=turn_id,
+            seq=cls._next_local_seq(connection),
+            ts_ms=int(time.time() * 1000),
+            terminal=terminal,
+            data=data,
+        )

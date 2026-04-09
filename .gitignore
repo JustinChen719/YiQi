@@ -6,6 +6,8 @@ __pycache__/
 docker_services/
 tests/
 test.ipynb
+web/node_modules/
+web/dist/
 
 # Runtime workspace
 workspace/*
