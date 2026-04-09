@@ -1,10 +1,11 @@
 from typing import Generator, Literal, overload
+
 from openai import Omit, Stream
 from openai.types.chat import ChatCompletion, ChatCompletionChunk, ChatCompletionMessageParam
 from openai.types.chat.completion_create_params import ResponseFormat
 
 from core.model.base import BaseModel
-from core.utils.logger import logger
+from core.utils import logger
 
 
 class BaseMessageModel(BaseModel):

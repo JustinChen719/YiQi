@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 
-from core.utils import logger
-from core.model import ChatModel, ReasoningModel, EmbeddingModel, RerankerModel
+from core.model import ChatModel, EmbeddingModel, ReasoningModel, RerankerModel
 from core.schemas.config import ModelConfig
+from core.utils import logger
 
 
 @dataclass

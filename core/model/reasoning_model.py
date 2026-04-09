@@ -1,11 +1,12 @@
 import json
 from typing import Any, TypeVar
+
 from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 from pydantic import BaseModel, ValidationError
 
-from core.schemas.config import ModelItemConfig
 from core.model.base_message_model import BaseMessageModel
-from core.utils.logger import logger
+from core.schemas.config import ModelItemConfig
+from core.utils import logger
 
 SchemaType = TypeVar("SchemaType", bound=BaseModel)
 

@@ -1,9 +1,9 @@
-import os
 import argparse
-import sys
+import os
 import subprocess
-import time as pytime
+import sys
 import threading
+import time as pytime
 
 os.environ.setdefault("no_proxy", "localhost,127.0.0.1")
 
@@ -39,8 +39,8 @@ def run_daemon(workspace_path: str) -> int:
 
 
 def run_serve(workspace_path: str) -> int:
-    from core.configs import config
     from core.agent.yiqi import YiQi
+    from core.configs import config
     from core.interface.gateway import Gateway
 
     config.load(workspace_path=workspace_path)
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if response.ok else 1
         else:
             # 启动任务
-            from core.configs import config, WorkspaceWizard
+            from core.configs import WorkspaceWizard, config
 
             wizard = WorkspaceWizard()
             valid = config.validate(args.workspace)

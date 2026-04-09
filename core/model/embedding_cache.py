@@ -4,7 +4,7 @@ import sqlite3
 from threading import Lock
 
 from core.configs import config
-from core.utils import hash
+from core.utils import hasher
 
 
 class EmbeddingCache:
@@ -213,7 +213,7 @@ class EmbeddingCache:
 
     def _build_cache_key(self, text: str) -> str:
         raw_key = f"{self._model_name}|{self._vector_size}|{text}"
-        return hash.md5(raw_key)
+        return hasher.md5(raw_key)
 
     def _next_access_order(self, connection: sqlite3.Connection) -> int:
         row = connection.execute(

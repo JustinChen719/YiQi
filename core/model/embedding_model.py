@@ -1,9 +1,9 @@
 from openai.types import CreateEmbeddingResponse
 
-from core.utils.logger import logger
-from core.schemas.config import ModelItemConfig
 from core.model.base import BaseModel
 from core.model.embedding_cache import EmbeddingCache
+from core.schemas.config import ModelItemConfig
+from core.utils import logger
 
 
 class EmbeddingModel(BaseModel):

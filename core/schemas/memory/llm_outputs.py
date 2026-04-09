@@ -6,7 +6,6 @@ from core.schemas.memory.actions import Action
 from core.schemas.memory.ontology import EntityType, FactType
 from core.schemas.memory.records import Entity, Fact
 
-
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 

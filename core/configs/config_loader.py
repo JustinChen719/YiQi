@@ -1,9 +1,10 @@
-import os
 import json
+import os
+
 from pydantic import ValidationError
 
-from core.utils import logger, time
 from core.schemas.config import Config
+from core.utils import clock, logger
 
 
 class ConfigLoader:
@@ -66,7 +67,7 @@ class ConfigLoader:
                 data = json.load(f) or {}
 
             loaded_config = Config.model_validate(data)
-            time.set_timezone(loaded_config.runtime.timezone)
+            clock.set_timezone(loaded_config.runtime.timezone)
             self._live_config = loaded_config
             logger.info(
                 f"Workspace config loaded: yiqi={loaded_config.yiqi.agent_name}, user={loaded_config.user.user_name}"

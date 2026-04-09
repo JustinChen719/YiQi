@@ -1,8 +1,8 @@
 from typing import Any
 
-from core.utils.logger import logger
-from core.schemas.config import ModelItemConfig
 from core.model.base import BaseModel
+from core.schemas.config import ModelItemConfig
+from core.utils import logger
 
 
 class RerankerModel(BaseModel):

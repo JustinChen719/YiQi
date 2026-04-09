@@ -1,19 +1,15 @@
 import json
 from typing import Iterable, cast
 
-from openai.types.chat import (
-    ChatCompletionAssistantMessageParam,
-    ChatCompletionMessageParam,
-    ChatCompletionSystemMessageParam,
-    ChatCompletionToolMessageParam,
-    ChatCompletionUserMessageParam,
-)
+from openai.types.chat import (ChatCompletionAssistantMessageParam, ChatCompletionMessageParam,
+                               ChatCompletionSystemMessageParam, ChatCompletionToolMessageParam,
+                               ChatCompletionUserMessageParam)
 from openai.types.chat.chat_completion_content_part_text_param import ChatCompletionContentPartTextParam
 
 from core.schemas.config import UserConfig, YiQiConfig
 
 
-class MessageUtil:
+class MessageRenderer:
     def render(
         self,
         messages: list[ChatCompletionMessageParam],
@@ -171,4 +167,4 @@ class MessageUtil:
         return json.dumps(arguments, ensure_ascii=False)
 
 
-message = MessageUtil()
+message_renderer = MessageRenderer()

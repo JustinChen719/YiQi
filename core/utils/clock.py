@@ -2,7 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
-class TimeUtil:
+class Clock:
     def __init__(self, timezone: str = "Asia/Shanghai"):
         self._timezone = self._build_timezone(timezone)
 
@@ -87,4 +87,4 @@ class TimeUtil:
         return f"{days}d {hours}h {minutes}m {remain_seconds}s"
 
 
-time = TimeUtil()
+clock = Clock()

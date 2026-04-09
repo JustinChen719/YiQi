@@ -1,5 +1,6 @@
-import sys
 import logging
+import sys
+
 from colorlog import ColoredFormatter
 
 

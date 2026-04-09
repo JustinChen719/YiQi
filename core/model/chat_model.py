@@ -1,5 +1,5 @@
-from core.schemas.config import ModelItemConfig
 from core.model.base_message_model import BaseMessageModel
+from core.schemas.config import ModelItemConfig
 
 
 class ChatModel(BaseMessageModel):

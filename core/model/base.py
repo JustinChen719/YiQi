@@ -1,10 +1,11 @@
 from abc import ABC, abstractmethod
 from typing import Self
+
 from openai import OpenAI
 
-from core.utils.logger import logger
 from core.schemas.config import ModelItemConfig
 from core.schemas.model import ModelUsage
+from core.utils import logger
 
 
 class BaseModel(ABC):
