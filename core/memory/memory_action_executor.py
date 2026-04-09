@@ -1,9 +1,9 @@
 from qdrant_client.models import PointStruct
 
-from core.schemas.memory import Action, ActionType, EntityType, Fact
-from core.memory.backends.qdrant import VectorStore
 from core.memory.backends.neo4j import GraphStore
+from core.memory.backends.qdrant import VectorStore
 from core.model import EmbeddingModel
+from core.schemas.memory import Action, ActionType, EntityType, Fact
 from core.utils import logger
 
 
@@ -28,6 +28,9 @@ class MemoryActionExecutor:
         """
         for action in actions:
             try:
+                if action.type in [ActionType.UPDATE, ActionType.DELETE] and not action.fact_id:
+                    logger.warning(f"mem_exec.skip missing_fact_id type={action.type.value} fact={action.fact}")
+                    continue
                 logger.debug(f"mem_exec.run type={action.type.value} fact={action.fact}")
                 if action.type == ActionType.ADD:
                     self._handle_add_action(action)

@@ -1,25 +1,15 @@
-from core.utils import logger, time
-from core.schemas.memory import (
-    Action,
-    Entity,
-    EntityType,
-    Fact,
-    FactType,
-    MemoryExtractionResult,
-    MemoryUpdateResult,
-)
-from core.memory.memory_curator import MemoryCurator
-from core.memory.memory_action_executor import MemoryActionExecutor
-from core.memory.backends.qdrant import VectorStore
+from core.configs.prompts.long_term_memory import (build_memory_extraction_system_prompt,
+                                                   build_memory_extraction_user_prompt,
+                                                   build_update_memory_system_prompt, build_update_memory_user_prompt)
 from core.memory.backends.neo4j import GraphStore
-from core.model import ReasoningModel, EmbeddingModel
+from core.memory.backends.qdrant import VectorStore
+from core.memory.memory_action_executor import MemoryActionExecutor
+from core.memory.memory_curator import MemoryCurator
+from core.model import EmbeddingModel, ReasoningModel
 from core.schemas.config import UserConfig, YiQiConfig
-from core.configs.prompts.long_term_memory import (
-    build_memory_extraction_system_prompt,
-    build_memory_extraction_user_prompt,
-    build_update_memory_system_prompt,
-    build_update_memory_user_prompt,
-)
+from core.schemas.memory import (Action, ActionType, Entity, EntityType, Fact, FactType, MemoryExtractionResult,
+                                 MemoryUpdateResult)
+from core.utils import clock, logger
 
 
 class LongTermMemory:
@@ -95,7 +85,7 @@ class LongTermMemory:
                 user_name=self._user_config.user_name,
                 entity_type_intro=EntityType.get_intro(),
                 fact_type_intro=FactType.get_intro(),
-                current_time=time.now_str(),
+                current_time=clock.now_str(),
             )
             extraction_user_prompt = build_memory_extraction_user_prompt(
                 recent_conversation_text=conversation_text,
@@ -212,6 +202,9 @@ class LongTermMemory:
             )
             for action in update_memory_actions:
                 if not action.fact_id:
+                    if action.type in [ActionType.UPDATE, ActionType.DELETE]:
+                        logger.warning(f"ltm.build.action.skip missing_fact_id type={action.type.value} fact={action.fact}")
+                        continue
                     valid_update_memory_actions.append(action)
                     continue
 
@@ -233,15 +226,22 @@ class LongTermMemory:
             if not valid_update_memory_actions:
                 logger.debug("ltm.build.empty no_valid_actions")
 
-        # 入队 curator；命中阈值时执行整理后的动作。
-        curated_actions = self._memory_curator.add_turn_candidates(valid_update_memory_actions)
-        if curated_actions:
-            try:
-                self._action_executor.execute(actions=curated_actions)
-            except Exception as e:
-                logger.error(f"ltm.commit.fail action_count={len(curated_actions)} type={type(e).__name__} error={e}")
-
         return valid_update_memory_actions
+
+    def curate_candidate_actions(self, candidate_actions: list[Action]) -> list[Action] | None:
+        """
+        将本轮候选动作入队，并在命中阈值时返回整理后的动作。
+        """
+        return self._memory_curator.add_turn_candidates(candidate_actions)
+
+    def commit_curated_actions(self, curated_actions: list[Action]) -> None:
+        """
+        执行整理后的长期记忆动作入库。
+        """
+        if not curated_actions:
+            logger.debug("ltm.commit.skip no_actions")
+            return
+        self._action_executor.execute(actions=curated_actions)
 
     def _get_update_memory_actions(
         self,
@@ -253,7 +253,7 @@ class LongTermMemory:
             update_system_prompt = build_update_memory_system_prompt(
                 entity_type_intro=EntityType.get_intro(),
                 fact_type_intro=FactType.get_intro(),
-                current_time=time.now_str(),
+                current_time=clock.now_str(),
             )
 
             current_graph_lines = [f"- [ID: {fact.id}] {fact}" for fact in existing_facts]

@@ -1,13 +1,10 @@
 import json
 from dataclasses import dataclass
 
-from core.utils import logger
+from core.configs.prompts.memory_curator import MEMORY_CURATOR_SYSTEM_PROMPT, build_memory_curator_user_prompt
 from core.model import ReasoningModel
 from core.schemas.memory import Action, MemoryUpdateResult
-from core.configs.prompts.memory_curator import (
-    MEMORY_CURATOR_SYSTEM_PROMPT,
-    build_memory_curator_user_prompt,
-)
+from core.utils import logger
 
 
 @dataclass

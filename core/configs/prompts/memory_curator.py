@@ -22,6 +22,7 @@ You will receive:
 5. Keep `fact_id` unchanged when provided; never invent IDs.
 6. You may return an empty list if all candidates are invalid/redundant.
 7. Output JSON only.
+8. `UPDATE` and `DELETE` must include `fact_id`; if no valid `fact_id`, use `IGNORE` instead.
 
 ### JSON OUTPUT SCHEMA
 {
@@ -53,4 +54,3 @@ Return curated JSON actions according to the system rules.
 def build_memory_curator_user_prompt(*, candidate_actions_text: str) -> str:
     normalized_candidate_actions_text = candidate_actions_text.strip() or "[]"
     return MEMORY_CURATOR_USER_PROMPT.format(candidate_actions_text=normalized_candidate_actions_text)
-

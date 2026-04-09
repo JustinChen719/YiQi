@@ -1,10 +1,6 @@
 from pathlib import Path
-from openai.types.chat import ChatCompletionMessageParam
 
-from core.utils import logger
 from core.configs import config
-from core.model.chat_model import ChatModel
-from core.schemas.config import UserConfig, YiQiConfig
 from core.configs.prompts.chat import (
     DEFAULT_AGENT_CONTEXT_MARKDOWN,
     DEFAULT_AGENT_EXAMPLES_MARKDOWN,
@@ -13,6 +9,10 @@ from core.configs.prompts.chat import (
     build_chat_system_prompt,
     build_chat_user_prompt,
 )
+from core.model.chat_model import ChatModel
+from core.schemas.config import UserConfig, YiQiConfig
+from core.schemas.interface import GatewayEventChannel, GatewayEventName
+from core.utils import event_builder, logger
 
 
 class ChatModule:
@@ -67,4 +67,20 @@ class ChatModule:
                 {"role": "user", "content": user_prompt},
             ]
         )
-        return response
+        response_content: str = ""
+        for chunk in response:
+            if chunk.choices and chunk.choices[0].delta.content:
+                delta = chunk.choices[0].delta.content
+                response_content += delta
+                yield event_builder.build(
+                    channel=GatewayEventChannel.CHAT,
+                    event=GatewayEventName.CHAT_DELTA,
+                    data={"delta": delta},
+                )
+        yield event_builder.build(
+            channel=GatewayEventChannel.CHAT,
+            event=GatewayEventName.CHAT_DONE,
+            terminal=True,
+            data={"response_content": response_content},
+        )
+        return response_content

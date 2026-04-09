@@ -1,10 +1,12 @@
+from dataclasses import dataclass
 from enum import Enum
 
+from core.schemas.interface import ChatStage, ChatStageStatus
 
-class TaskWaitPolicy(str, Enum):
-    IMMEDIATE = "immediate"
-    BEFORE_GROUP_COMPLETE = "before_group_complete"
-    DETACHED = "detached"
+
+class TaskExecutionMode(str, Enum):
+    SERIAL = "serial"
+    PARALLEL = "parallel"
 
 
 class TaskStatus(str, Enum):
@@ -15,6 +17,23 @@ class TaskStatus(str, Enum):
 
 
 class TaskGroupName(str, Enum):
-    DEFAULT = "default"
-    CONTEXT = "context"
-    CHAT = "chat"
+    DIALOGUE = "dialogue"
+    CURATION = "curation"
+
+
+@dataclass(frozen=True)
+class TaskGroupSpec:
+    name: TaskGroupName
+    blocking: bool
+    execution_mode: TaskExecutionMode
+    priority: int
+    description: str
+
+
+@dataclass(frozen=True)
+class SchedulerStageEvent:
+    group: TaskGroupName
+    stage: ChatStage
+    status: ChatStageStatus
+    ts_ms: int
+    error: str | None = None

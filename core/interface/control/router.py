@@ -1,8 +1,9 @@
 from typing import TYPE_CHECKING
+
 from fastapi import APIRouter
 
 from core.schemas.interface.control import ControlCommandPayload, ControlResponse
-from core.schemas.interface.gateway import GatewayRequest, GatewayControlResponse, SourceType
+from core.schemas.interface.gateway import GatewayControlResponse, GatewayRequest, SourceType
 
 if TYPE_CHECKING:
     from core.interface.gateway import Gateway

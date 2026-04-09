@@ -2,9 +2,9 @@ from qdrant_client import QdrantClient
 from qdrant_client.conversions.common_types import PointId
 from qdrant_client.models import Distance, Filter, PointStruct, VectorParams
 
-from core.utils.logger import logger
 from core.schemas.config import QdrantConfig
 from core.schemas.memory import Entity
+from core.utils import logger
 
 
 class VectorStore:

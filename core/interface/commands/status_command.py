@@ -1,5 +1,5 @@
 from core.interface.commands.base import BaseCommand, CommandRuntime
-from core.utils import time
+from core.utils import clock
 
 
 class StatusCommand(BaseCommand):
@@ -8,7 +8,7 @@ class StatusCommand(BaseCommand):
 
     def execute(self, args: list[str], runtime: CommandRuntime) -> str:
         status = runtime.gateway.status()
-        uptime_text: str = time.to_duration_str(status.uptime_seconds)
+        uptime_text: str = clock.to_duration_str(status.uptime_seconds)
         lines: list[str] = [
             "Status",
             f"- process_running: {status.process_running}",

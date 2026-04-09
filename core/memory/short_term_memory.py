@@ -1,19 +1,13 @@
-from typing import Literal
 from collections import deque
-from openai.types.chat import (
-    ChatCompletionMessageParam,
-    ChatCompletionToolMessageParam,
-    ChatCompletionUserMessageParam,
-    ChatCompletionAssistantMessageParam,
-)
+from typing import Literal
 
-from core.utils import logger
+from openai.types.chat import (ChatCompletionAssistantMessageParam, ChatCompletionMessageParam,
+                               ChatCompletionToolMessageParam, ChatCompletionUserMessageParam)
+
+from core.configs.prompts.short_term_memory import MEMORY_COMPACTION_SYSTEM_PROMPT, build_memory_compaction_user_prompt
 from core.model import ReasoningModel
 from core.schemas.memory import MemoryCompactionResult
-from core.configs.prompts.short_term_memory import (
-    MEMORY_COMPACTION_SYSTEM_PROMPT,
-    build_memory_compaction_user_prompt,
-)
+from core.utils import logger
 
 
 class ShortTermMemory:

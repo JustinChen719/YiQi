@@ -1,24 +1,26 @@
 import os
-import uvicorn
-import time
 import threading
+import time
 from collections.abc import Iterable
 from threading import Event
+
+import uvicorn
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from core.utils import logger
-from core.schemas.interface.gateway import (
-    EventType,
-    GatewayControlResponse,
-    GatewayEvent,
-    GatewayRequest,
-    GatewayStatus,
-)
 from core.agent.yiqi import YiQi
 from core.interface.commands.command_dispatcher import CommandDispatcher, CommandResult
 from core.interface.control.router import ControlRouter
 from core.interface.web import WebRouter
+from core.schemas.interface.gateway import (
+    GatewayControlResponse,
+    GatewayEvent,
+    GatewayEventChannel,
+    GatewayEventName,
+    GatewayRequest,
+    GatewayStatus,
+)
+from core.utils import clock, event_builder, logger
 
 
 class Gateway:
@@ -40,10 +42,11 @@ class Gateway:
             stop_event=stop_event,
         )
 
+        WebRouter.ensure_dist_ready()
         app = FastAPI()
         app.include_router(ControlRouter.create(gateway=self))
         app.include_router(WebRouter.create(gateway=self))
-        app.mount("/static", StaticFiles(directory=WebRouter.static_dir), name="static")
+        app.mount("/assets", StaticFiles(directory=WebRouter.assets_dir), name="assets")
         self._server = uvicorn.Server(
             config=uvicorn.Config(
                 app=app,
@@ -109,32 +112,37 @@ class Gateway:
 
     def handle_web_request(self, request: GatewayRequest) -> Iterable[GatewayEvent]:
         input_text: str = request.input_text.strip()
+        event_builder.start_turn(request_id=request.request_id or str(clock.now()))
+
         if input_text.startswith("/"):
             # 用户指令
             command_result: CommandResult = self._command_dispatcher.execute(command_line=input_text[1:].strip())
-            yield GatewayEvent(
-                type=EventType.ERROR if not command_result.ok else EventType.SYSTEM,
-                content=command_result.message,
+            yield event_builder.build(
+                channel=GatewayEventChannel.COMMAND,
+                event=GatewayEventName.COMMAND_RESULT,
+                terminal=True,
+                data={"ok": command_result.ok, "message": command_result.message},
             )
-            yield GatewayEvent(
-                type=EventType.DONE,
-                content="",
-            )
+            if not command_result.ok:
+                yield event_builder.build(
+                    channel=GatewayEventChannel.ERROR,
+                    event=GatewayEventName.ERROR,
+                    data={"code": "dispatch_error", "message": command_result.message},
+                )
         else:
             # 用户对话
             try:
-                for delta in self._agent.chat(user_input=input_text):
-                    yield GatewayEvent(
-                        type=EventType.DELTA,
-                        content=delta,
-                        role="assistant",
-                    )
-                yield GatewayEvent(
-                    type=EventType.DONE,
-                    content="",
-                )
+                for event in self._agent.chat(user_input=input_text, request_id=request.request_id):
+                    yield event
             except Exception as e:
-                yield GatewayEvent(
-                    type=EventType.ERROR,
-                    content=str(e),
+                yield event_builder.build(
+                    channel=GatewayEventChannel.ERROR,
+                    event=GatewayEventName.ERROR,
+                    data={"code": "internal_error", "message": str(e)},
+                )
+                yield event_builder.build(
+                    channel=GatewayEventChannel.CHAT,
+                    event=GatewayEventName.CHAT_ABORTED,
+                    terminal=True,
+                    data={"message": str(e)},
                 )

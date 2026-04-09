@@ -2,13 +2,13 @@ from dataclasses import dataclass
 from threading import Event
 from typing import TYPE_CHECKING
 
-from core.utils import logger
 from core.interface.commands.base import BaseCommand, CommandRuntime
 from core.interface.commands.ping_command import PingCommand
 from core.interface.commands.reload_command import ReloadCommand
 from core.interface.commands.status_command import StatusCommand
 from core.interface.commands.stop_command import StopCommand
 from core.interface.commands.usage_command import UsageCommand
+from core.utils import logger
 
 if TYPE_CHECKING:
     from core.agent.yiqi import YiQi

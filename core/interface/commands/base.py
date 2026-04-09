@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.agent.yiqi import YiQi
-    from core.interface.gateway import Gateway
     from core.interface.commands.command_dispatcher import CommandDispatcher
+    from core.interface.gateway import Gateway
 
 
 @dataclass(frozen=True)
