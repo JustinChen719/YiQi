@@ -181,8 +181,8 @@ def generate_ts() -> str:
     lines.append("")
     lines.append(render_interface("GatewayEvent", collect_model_fields(gateway_tree, "GatewayEvent")))
     lines.append("")
-    lines.append("export type WsInboundMessage = GatewayEvent;")
-    lines.append("export type WsOutboundMessage = WsUserMessage;")
+    lines.append("export type WsServerMessage = GatewayEvent;")
+    lines.append("export type WsClientMessage = WsUserMessage;")
     lines.append("")
     return "\n".join(lines)
 

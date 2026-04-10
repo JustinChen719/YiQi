@@ -27,5 +27,5 @@ export interface GatewayEvent {
   terminal: boolean;
 }
 
-export type WsInboundMessage = GatewayEvent;
-export type WsOutboundMessage = WsUserMessage;
+export type WsServerMessage = GatewayEvent;
+export type WsClientMessage = WsUserMessage;

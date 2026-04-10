@@ -23,7 +23,20 @@
   gap: 10px;
 }
 
-.status-pill,
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-size: var(--font-xs);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.status-pill.online,
 .badge.online {
   color: #fff;
   background: linear-gradient(135deg, var(--accent), var(--accent-strong));

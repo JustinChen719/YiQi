@@ -1,5 +1,5 @@
 import type { WsClientStatus } from "./types";
-import type { GatewayEvent, GatewayEventChannel, GatewayEventName, WsInboundMessage } from "../generated/ws-protocol";
+import type { GatewayEvent, GatewayEventChannel, GatewayEventName, WsServerMessage } from "../generated/ws-protocol";
 
 interface WsChatClientOptions {
   endpoint: string;
@@ -18,7 +18,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-function parseInboundMessage(raw: string): WsInboundMessage | null {
+function parseInboundMessage(raw: string): WsServerMessage | null {
   let data: unknown;
   try {
     data = JSON.parse(raw);
