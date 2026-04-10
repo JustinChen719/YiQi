@@ -12,8 +12,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from core.interface.web.ws_protocol import WsUserMessage, build_ws_event, parse_client_message
-from core.schemas.interface.gateway import (GatewayEvent, GatewayEventChannel, GatewayEventName, GatewayRequest,
-                                            SourceType)
+from core.schemas.interface.gateway import (
+    GatewayEvent,
+    GatewayEventChannel,
+    GatewayEventName,
+    GatewayRequest,
+    SourceType,
+)
 from core.utils import logger
 
 if TYPE_CHECKING:
@@ -141,7 +146,6 @@ class WebRouter:
                     channel=GatewayEventChannel.CHAT,
                     event=GatewayEventName.CHAT_ACCEPTED,
                     request_id=inbound.request_id,
-                    turn_id=inbound.request_id,
                     data={"queue_size": queue_size, "queued": cls._should_mark_as_queued(connection)},
                 ),
             ):
@@ -209,7 +213,6 @@ class WebRouter:
                     channel=GatewayEventChannel.ERROR,
                     event=GatewayEventName.ERROR,
                     request_id=inbound.request_id,
-                    turn_id=inbound.request_id,
                     data={"code": "internal_error", "message": "Failed to stream response"},
                 ),
             )
@@ -236,7 +239,6 @@ class WebRouter:
                             channel=GatewayEventChannel.CHAT,
                             event=GatewayEventName.CHAT_ABORTED,
                             request_id=request_id,
-                            turn_id=request_id,
                             terminal=True,
                             data={"code": "stream_closed", "message": "Gateway stream ended without terminal event"},
                         ),
@@ -251,7 +253,6 @@ class WebRouter:
                         channel=GatewayEventChannel.ERROR,
                         event=GatewayEventName.ERROR,
                         request_id=request_id,
-                        turn_id=request_id,
                         data={"code": "internal_error", "message": str(item)},
                     ),
                 )
@@ -262,7 +263,6 @@ class WebRouter:
                         channel=GatewayEventChannel.CHAT,
                         event=GatewayEventName.CHAT_ABORTED,
                         request_id=request_id,
-                        turn_id=request_id,
                         terminal=True,
                         data={"code": "internal_error", "message": str(item)},
                     ),
@@ -318,7 +318,6 @@ class WebRouter:
         channel: GatewayEventChannel,
         event: GatewayEventName,
         request_id: str | None = None,
-        turn_id: str | None = None,
         terminal: bool = False,
         data: dict[str, object] | None = None,
     ) -> GatewayEvent:
@@ -326,7 +325,6 @@ class WebRouter:
             channel=channel,
             event=event,
             request_id=request_id,
-            turn_id=turn_id,
             seq=cls._next_local_seq(connection),
             ts_ms=int(time.time() * 1000),
             terminal=terminal,

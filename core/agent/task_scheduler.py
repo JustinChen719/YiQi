@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from threading import Lock
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
-from core.schemas.agent import SchedulerStageEvent, TaskExecutionMode, TaskGroupName, TaskGroupSpec, TaskStatus
-from core.schemas.interface import ChatStage, ChatStageStatus
+from core.schemas.agent import TaskExecutionMode, TaskGroupName, TaskGroupSpec, TaskStatus
+from core.schemas.interface import ChatStage, ChatStageStatus, GatewayEventChannel, GatewayEventName
 from core.utils import clock, logger
+
+if TYPE_CHECKING:
+    from core.interface.gateway_event_bus import GatewayEventBus
 
 
 @dataclass
@@ -16,6 +18,7 @@ class Task:
     group: TaskGroupName
     stage: ChatStage
     name: str
+    request_id: str | None = None
     fn: Callable[..., Any] | None = None
     future: Future[Any] | None = None
     status: TaskStatus = TaskStatus.PENDING
@@ -37,10 +40,10 @@ class TaskGroup:
 
 
 class TaskScheduler:
-    def __init__(self, max_workers: int = 4) -> None:
+    def __init__(self, max_workers: int = 4, event_bus: "GatewayEventBus | None" = None) -> None:
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._lock = Lock()
-        self._stage_events: deque[SchedulerStageEvent] = deque()
+        self._event_bus = event_bus
         self._group_specs: dict[TaskGroupName, TaskGroupSpec] = {
             TaskGroupName.DIALOGUE: TaskGroupSpec(
                 name=TaskGroupName.DIALOGUE,
@@ -68,12 +71,14 @@ class TaskScheduler:
         stage: ChatStage,
         task_name: str,
         task_fn: Callable[..., Any],
+        request_id: str | None = None,
         **kwargs: Any,
     ) -> Future[Any]:
         task = Task(
             group=group_name,
             stage=stage,
             name=task_name,
+            request_id=request_id,
             fn=task_fn,
         )
         with self._lock:
@@ -93,7 +98,7 @@ class TaskScheduler:
 
         task.status = TaskStatus.RUNNING
         task.start_time = clock.now()
-        self.mark_stage_running(group_name=task.group, stage=task.stage)
+        self.mark_stage_running(group_name=task.group, stage=task.stage, request_id=task.request_id)
         with self._lock:
             self._groups[task.group].update_time = clock.now()
         logger.debug(f"[{task.group.value}] {task.name} running")
@@ -104,7 +109,7 @@ class TaskScheduler:
             task.status = TaskStatus.FAILED
             task.error = str(exc)
             task.finish_time = clock.now()
-            self.mark_stage_failed(group_name=task.group, stage=task.stage, error=str(exc))
+            self.mark_stage_failed(group_name=task.group, stage=task.stage, request_id=task.request_id, error=str(exc))
             with self._lock:
                 group = self._groups[task.group]
                 group.tasks.pop(task.name, None)
@@ -115,7 +120,7 @@ class TaskScheduler:
 
         task.status = TaskStatus.COMPLETED
         task.finish_time = clock.now()
-        self.mark_stage_success(group_name=task.group, stage=task.stage)
+        self.mark_stage_success(group_name=task.group, stage=task.stage, request_id=task.request_id)
         with self._lock:
             group = self._groups[task.group]
             group.tasks.pop(task.name, None)
@@ -123,12 +128,6 @@ class TaskScheduler:
             group.update_time = clock.now()
         logger.debug(f"[{task.group.value}] {task.name} completed")
         return result
-
-    def drain_stage_events(self) -> list[SchedulerStageEvent]:
-        with self._lock:
-            events = list(self._stage_events)
-            self._stage_events.clear()
-        return events
 
     def wait_group(self, group_name: TaskGroupName) -> None:
         with self._lock:
@@ -148,17 +147,25 @@ class TaskScheduler:
     def shutdown(self) -> None:
         self._executor.shutdown(wait=True, cancel_futures=False)
 
-    def mark_stage_running(self, *, group_name: TaskGroupName, stage: ChatStage) -> None:
-        self._mark_stage(group_name=group_name, stage=stage, status=ChatStageStatus.RUNNING)
+    def mark_stage_running(self, *, group_name: TaskGroupName, stage: ChatStage, request_id: str | None = None) -> None:
+        self._mark_stage(group_name=group_name, stage=stage, status=ChatStageStatus.RUNNING, request_id=request_id)
 
-    def mark_stage_success(self, *, group_name: TaskGroupName, stage: ChatStage) -> None:
-        self._mark_stage(group_name=group_name, stage=stage, status=ChatStageStatus.SUCCESS)
+    def mark_stage_success(self, *, group_name: TaskGroupName, stage: ChatStage, request_id: str | None = None) -> None:
+        self._mark_stage(group_name=group_name, stage=stage, status=ChatStageStatus.SUCCESS, request_id=request_id)
 
-    def mark_stage_failed(self, *, group_name: TaskGroupName, stage: ChatStage, error: str) -> None:
-        self._mark_stage(group_name=group_name, stage=stage, status=ChatStageStatus.FAILED, error=error)
+    def mark_stage_failed(
+        self, *, group_name: TaskGroupName, stage: ChatStage, request_id: str | None = None, error: str
+    ) -> None:
+        self._mark_stage(
+            group_name=group_name,
+            stage=stage,
+            status=ChatStageStatus.FAILED,
+            error=error,
+            request_id=request_id,
+        )
 
-    def mark_stage_skipped(self, *, group_name: TaskGroupName, stage: ChatStage) -> None:
-        self._mark_stage(group_name=group_name, stage=stage, status=ChatStageStatus.SKIPPED)
+    def mark_stage_skipped(self, *, group_name: TaskGroupName, stage: ChatStage, request_id: str | None = None) -> None:
+        self._mark_stage(group_name=group_name, stage=stage, status=ChatStageStatus.SKIPPED, request_id=request_id)
 
     def _mark_stage(
         self,
@@ -167,6 +174,7 @@ class TaskScheduler:
         stage: ChatStage,
         status: ChatStageStatus,
         error: str | None = None,
+        request_id: str | None = None,
     ) -> None:
         with self._lock:
             group = self._groups[group_name]
@@ -175,12 +183,17 @@ class TaskScheduler:
                 return
             group.stage_statuses[stage] = status
             group.update_time = clock.now()
-            self._stage_events.append(
-                SchedulerStageEvent(
-                    group=group_name,
-                    stage=stage,
-                    status=status,
-                    ts_ms=clock.now(),
-                    error=error,
-                )
+        if request_id and self._event_bus is not None:
+            payload: dict[str, object] = {
+                "group": group_name.value,
+                "chat_stage": stage.value,
+                "chat_stage_status": status.value,
+            }
+            if error:
+                payload["error"] = error
+            self._event_bus.emit(
+                request_id=request_id,
+                channel=GatewayEventChannel.CHAT,
+                event=GatewayEventName.CHAT_STATUS,
+                data=payload,
             )

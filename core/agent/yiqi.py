@@ -1,22 +1,23 @@
 import time
 from threading import Lock
-from typing import Any, Generator
 
 from core.agent.chat_module import ChatModule
 from core.agent.context_module import ContextModule
 from core.agent.pipelines import CurationPipeline
 from core.agent.task_scheduler import TaskScheduler
+from core.interface.gateway_event_bus import GatewayEventBus
 from core.memory.factory import MemoryFactory
 from core.model.factory import ModelFactory
-from core.schemas.agent import SchedulerStageEvent, TaskGroupName
+from core.schemas.agent import TaskGroupName
 from core.schemas.config import Config
-from core.schemas.interface import ChatStage, GatewayEvent, GatewayEventChannel, GatewayEventName
-from core.utils import clock, event_builder, logger
+from core.schemas.interface import ChatStage, GatewayEventChannel, GatewayEventName
+from core.utils import clock, logger
 
 
 class YiQi:
-    def __init__(self, config_snapshot: Config) -> None:
+    def __init__(self, config_snapshot: Config, event_bus: GatewayEventBus) -> None:
         self._lifecycle_lock = Lock()
+        self._event_bus = event_bus
         self._task_scheduler: TaskScheduler | None = None
         self._curation_pipeline: CurationPipeline | None = None
         self._build(config_snapshot)
@@ -33,7 +34,10 @@ class YiQi:
 
         if self._task_scheduler is not None:
             self._task_scheduler.shutdown()
-        self._task_scheduler = TaskScheduler(max_workers=config_snapshot.runtime.task_scheduler_max_workers)
+        self._task_scheduler = TaskScheduler(
+            max_workers=config_snapshot.runtime.task_scheduler_max_workers,
+            event_bus=self._event_bus,
+        )
 
         logger.info("Loading Factories...")
         self.models = ModelFactory.create(model_config=config_snapshot.models)
@@ -71,56 +75,68 @@ class YiQi:
     def chat(
         self,
         user_input: str,
-        request_id: str | None = None,
-    ) -> Generator[GatewayEvent, Any, None]:
+        request_id: str,
+    ) -> None:
+        normalized_request_id = request_id.strip() or str(clock.now())
+
         with self._lifecycle_lock:
             if self._task_scheduler is None:
                 raise RuntimeError("Task scheduler is not initialized")
             if self._curation_pipeline is None:
                 raise RuntimeError("Curation pipeline is not initialized")
             scheduler = self._task_scheduler
-            event_builder.start_turn(request_id=request_id or str(clock.now()))
 
-            yield event_builder.build(
+            self._event_bus.emit(
+                request_id=normalized_request_id,
                 channel=GatewayEventChannel.CHAT,
                 event=GatewayEventName.CHAT_ACCEPTED,
                 data={"input_length": len(user_input)},
             )
 
             self.context_module.add_message(role="user", content=user_input)
+            response_content = ""
 
             try:
-                scheduler.mark_stage_running(group_name=TaskGroupName.DIALOGUE, stage=ChatStage.CONTEXT_PREPARE)
+                scheduler.mark_stage_running(
+                    group_name=TaskGroupName.DIALOGUE,
+                    stage=ChatStage.CONTEXT_PREPARE,
+                    request_id=normalized_request_id,
+                )
                 recent_for_memory_text, recent_conversation_text, last_compacted_context_text = (
                     self.context_module.prepare_conversation_texts()
                 )
-                scheduler.mark_stage_success(group_name=TaskGroupName.DIALOGUE, stage=ChatStage.CONTEXT_PREPARE)
-                yield from self._drain_scheduler_stage_events()
+                scheduler.mark_stage_success(
+                    group_name=TaskGroupName.DIALOGUE,
+                    stage=ChatStage.CONTEXT_PREPARE,
+                    request_id=normalized_request_id,
+                )
 
                 extract_future = scheduler.submit(
                     group_name=TaskGroupName.DIALOGUE,
                     stage=ChatStage.MEMORY_EXTRACT,
                     task_name="yiqi.context.extract_facts",
                     task_fn=self.context_module.extract_facts,
+                    request_id=normalized_request_id,
                     conversation_text=recent_for_memory_text,
                     user_input=user_input,
                 )
                 facts, entity_keywords, fact_keywords = extract_future.result()
-                yield from self._drain_scheduler_stage_events()
 
-                self._curation_pipeline.submit_from_facts(facts=facts)
-                yield from self._drain_scheduler_stage_events()
+                self._curation_pipeline.submit_from_facts(
+                    request_id=normalized_request_id,
+                    facts=facts,
+                )
 
                 recall_future = scheduler.submit(
                     group_name=TaskGroupName.DIALOGUE,
                     stage=ChatStage.MEMORY_RECALL,
                     task_name="yiqi.context.recall",
                     task_fn=self.context_module.recall,
+                    request_id=normalized_request_id,
                     entity_keywords=entity_keywords,
                     fact_keywords=fact_keywords,
                 )
                 recalled_facts = recall_future.result()
-                yield from self._drain_scheduler_stage_events()
 
                 context_text = self.context_module.build_context(
                     user_input=user_input,
@@ -129,58 +145,74 @@ class YiQi:
                     recalled_facts=recalled_facts,
                 )
 
-                scheduler.mark_stage_running(group_name=TaskGroupName.DIALOGUE, stage=ChatStage.RESPONSE_GENERATE)
-                yield from self._drain_scheduler_stage_events()
-                response_content: str = ""
-                for event in self.chat_module.chat(context_text):
-                    if event.event == GatewayEventName.CHAT_DONE:
-                        final_response_content = event.data.get("response_content")
-                        if isinstance(final_response_content, str):
-                            response_content = final_response_content
-                    yield event
-                    yield from self._drain_scheduler_stage_events()
-                scheduler.mark_stage_success(group_name=TaskGroupName.DIALOGUE, stage=ChatStage.RESPONSE_GENERATE)
-                yield from self._drain_scheduler_stage_events()
+                scheduler.mark_stage_running(
+                    group_name=TaskGroupName.DIALOGUE,
+                    stage=ChatStage.RESPONSE_GENERATE,
+                    request_id=normalized_request_id,
+                )
+                for delta in self.chat_module.chat(context_text):
+                    response_content += delta
+                    self._event_bus.emit(
+                        request_id=normalized_request_id,
+                        channel=GatewayEventChannel.CHAT,
+                        event=GatewayEventName.CHAT_DELTA,
+                        data={"delta": delta},
+                    )
+                scheduler.mark_stage_success(
+                    group_name=TaskGroupName.DIALOGUE,
+                    stage=ChatStage.RESPONSE_GENERATE,
+                    request_id=normalized_request_id,
+                )
 
                 self.context_module.add_message(role="assistant", content=response_content)
-                scheduler.mark_stage_running(group_name=TaskGroupName.DIALOGUE, stage=ChatStage.FINALIZE)
-                scheduler.mark_stage_success(group_name=TaskGroupName.DIALOGUE, stage=ChatStage.FINALIZE)
-                yield from self._drain_scheduler_stage_events()
-            except Exception as e:
-                scheduler.mark_stage_failed(group_name=TaskGroupName.DIALOGUE, stage=ChatStage.FINALIZE, error=str(e))
-                yield from self._drain_scheduler_stage_events()
-                self.context_module.rollback_message(role="user")
-                raise
-            finally:
-                scheduler.wait_group(group_name=TaskGroupName.DIALOGUE)
-                yield from self._drain_scheduler_stage_events()
-                # 对后台 CURATION 做一次短暂收口，尽量把临近完成的状态事件发出去。
+                scheduler.mark_stage_running(
+                    group_name=TaskGroupName.DIALOGUE,
+                    stage=ChatStage.FINALIZE,
+                    request_id=normalized_request_id,
+                )
+                scheduler.mark_stage_success(
+                    group_name=TaskGroupName.DIALOGUE,
+                    stage=ChatStage.FINALIZE,
+                    request_id=normalized_request_id,
+                )
+
+                # 对后台 CURATION 做短暂收口，尽量让本轮阶段状态完整可见。
                 curation_deadline = time.monotonic() + 0.25
                 while scheduler.has_pending_tasks(group_name=TaskGroupName.CURATION):
-                    yield from self._drain_scheduler_stage_events()
                     if time.monotonic() >= curation_deadline:
                         break
                     time.sleep(0.02)
-                yield from self._drain_scheduler_stage_events()
 
-    def _drain_scheduler_stage_events(self) -> Generator[GatewayEvent, None, None]:
-        if self._task_scheduler is None:
-            return
-
-        stage_events: list[SchedulerStageEvent] = self._task_scheduler.drain_stage_events()
-        for stage_event in stage_events:
-            data: dict[str, object] = {
-                "group": stage_event.group.value,
-                "chat_stage": stage_event.stage.value,
-                "chat_stage_status": stage_event.status.value,
-            }
-            if stage_event.error:
-                data["error"] = stage_event.error
-            yield event_builder.build(
-                channel=GatewayEventChannel.CHAT,
-                event=GatewayEventName.CHAT_STATUS,
-                data=data,
-            )
+                self._event_bus.emit(
+                    request_id=normalized_request_id,
+                    channel=GatewayEventChannel.CHAT,
+                    event=GatewayEventName.CHAT_DONE,
+                    terminal=True,
+                    data={"response_content": response_content},
+                )
+            except Exception as e:
+                scheduler.mark_stage_failed(
+                    group_name=TaskGroupName.DIALOGUE,
+                    stage=ChatStage.FINALIZE,
+                    request_id=normalized_request_id,
+                    error=str(e),
+                )
+                self.context_module.rollback_message(role="user")
+                self._event_bus.emit(
+                    request_id=normalized_request_id,
+                    channel=GatewayEventChannel.ERROR,
+                    event=GatewayEventName.ERROR,
+                    data={"code": "internal_error", "message": str(e)},
+                )
+                self._event_bus.emit(
+                    request_id=normalized_request_id,
+                    channel=GatewayEventChannel.CHAT,
+                    event=GatewayEventName.CHAT_ABORTED,
+                    terminal=True,
+                    data={"message": str(e)},
+                )
+            finally:
+                scheduler.wait_group(group_name=TaskGroupName.DIALOGUE)
 
     def print_usage(self) -> None:
         """

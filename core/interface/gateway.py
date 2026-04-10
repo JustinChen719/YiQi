@@ -11,33 +11,35 @@ from fastapi.staticfiles import StaticFiles
 from core.agent.yiqi import YiQi
 from core.interface.commands.command_dispatcher import CommandDispatcher, CommandResult
 from core.interface.control.router import ControlRouter
+from core.interface.gateway_event_bus import GatewayEventBus
 from core.interface.web import WebRouter
+from core.schemas import Config
+from core.schemas.interface.control import ControlResponse
 from core.schemas.interface.gateway import (
-    GatewayControlResponse,
     GatewayEvent,
     GatewayEventChannel,
     GatewayEventName,
     GatewayRequest,
     GatewayStatus,
 )
-from core.utils import clock, event_builder, logger
+from core.utils import clock, logger
 
 
 class Gateway:
     def __init__(
         self,
-        host: str,
-        port: int,
-        agent: YiQi,
+        config_snapshot: Config,
         stop_event: Event,
     ) -> None:
         logger.info("Gateway initializing...")
-        self._host = host
-        self._port = port
-        self._agent: YiQi = agent
+        runtime_config = config_snapshot.runtime
+        self._host = runtime_config.host
+        self._port = runtime_config.port
+        self._event_bus = GatewayEventBus()
+        self._agent: YiQi = YiQi(config_snapshot, event_bus=self._event_bus)
         self._stop_event: Event = stop_event
         self._command_dispatcher: CommandDispatcher = CommandDispatcher(
-            agent=agent,
+            agent=self._agent,
             gateway=self,
             stop_event=stop_event,
         )
@@ -50,8 +52,8 @@ class Gateway:
         self._server = uvicorn.Server(
             config=uvicorn.Config(
                 app=app,
-                host=host,
-                port=port,
+                host=self._host,
+                port=self._port,
                 log_level="info",
                 access_log=False,
             )
@@ -105,44 +107,70 @@ class Gateway:
             uptime_seconds=uptime_seconds,
         )
 
-    def handle_control_request(self, request: GatewayRequest) -> GatewayControlResponse:
+    def handle_control_request(self, request: GatewayRequest) -> ControlResponse:
         input_text: str = request.input_text.strip()
         command_result: CommandResult = self._command_dispatcher.execute(command_line=input_text)
-        return GatewayControlResponse(ok=command_result.ok, content=command_result.message)
+        return ControlResponse(ok=command_result.ok, message=command_result.message)
 
     def handle_web_request(self, request: GatewayRequest) -> Iterable[GatewayEvent]:
         input_text: str = request.input_text.strip()
-        event_builder.start_turn(request_id=request.request_id or str(clock.now()))
+        request_id = (request.request_id or str(clock.now())).strip()
+        if not request_id:
+            request_id = str(clock.now())
 
         if input_text.startswith("/"):
             # 用户指令
+            self._event_bus.open_turn(request_id)
             command_result: CommandResult = self._command_dispatcher.execute(command_line=input_text[1:].strip())
-            yield event_builder.build(
-                channel=GatewayEventChannel.COMMAND,
-                event=GatewayEventName.COMMAND_RESULT,
-                terminal=True,
-                data={"ok": command_result.ok, "message": command_result.message},
-            )
-            if not command_result.ok:
-                yield event_builder.build(
-                    channel=GatewayEventChannel.ERROR,
-                    event=GatewayEventName.ERROR,
-                    data={"code": "dispatch_error", "message": command_result.message},
+            try:
+                if not command_result.ok:
+                    yield self._event_bus.emit(
+                        request_id=request_id,
+                        channel=GatewayEventChannel.ERROR,
+                        event=GatewayEventName.ERROR,
+                        data={"code": "dispatch_error", "message": command_result.message},
+                    )
+                yield self._event_bus.emit(
+                    request_id=request_id,
+                    channel=GatewayEventChannel.COMMAND,
+                    event=GatewayEventName.COMMAND_RESULT,
+                    terminal=True,
+                    data={"ok": command_result.ok, "message": command_result.message},
                 )
+            finally:
+                self._event_bus.close_turn(request_id)
         else:
             # 用户对话
+            self._event_bus.open_turn(request_id)
+            chat_thread = threading.Thread(
+                target=self._agent.chat,
+                kwargs={"user_input": input_text, "request_id": request_id},
+                daemon=True,
+            )
+            chat_thread.start()
+
+            terminal_sent = False
             try:
-                for event in self._agent.chat(user_input=input_text, request_id=request.request_id):
-                    yield event
-            except Exception as e:
-                yield event_builder.build(
-                    channel=GatewayEventChannel.ERROR,
-                    event=GatewayEventName.ERROR,
-                    data={"code": "internal_error", "message": str(e)},
-                )
-                yield event_builder.build(
-                    channel=GatewayEventChannel.CHAT,
-                    event=GatewayEventName.CHAT_ABORTED,
-                    terminal=True,
-                    data={"message": str(e)},
-                )
+                while True:
+                    next_event = self._event_bus.wait_next(request_id=request_id, timeout_seconds=0.2)
+                    if next_event is not None:
+                        yield next_event
+                        if next_event.terminal:
+                            terminal_sent = True
+                            break
+                        continue
+
+                    if chat_thread.is_alive():
+                        continue
+                    break
+            finally:
+                chat_thread.join(timeout=0.2)
+                if not terminal_sent:
+                    yield self._event_bus.emit(
+                        request_id=request_id,
+                        channel=GatewayEventChannel.CHAT,
+                        event=GatewayEventName.CHAT_ABORTED,
+                        terminal=True,
+                        data={"code": "stream_closed", "message": "chat stream ended without terminal event"},
+                    )
+                self._event_bus.close_turn(request_id)

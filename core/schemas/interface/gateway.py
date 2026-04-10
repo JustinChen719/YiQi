@@ -66,11 +66,6 @@ class GatewayEvent(BaseModel):
     terminal: bool = False
 
 
-class GatewayControlResponse(BaseModel):
-    ok: bool
-    content: str
-
-
 class GatewayWebResponse(BaseModel):
     ok: bool
     events: list[GatewayEvent] = Field(default_factory=list)

@@ -39,18 +39,13 @@ def run_daemon(workspace_path: str) -> int:
 
 
 def run_serve(workspace_path: str) -> int:
-    from core.agent.yiqi import YiQi
     from core.configs import config
     from core.interface.gateway import Gateway
 
     config.load(workspace_path=workspace_path)
-    runtime_config = config.get_snapshot().runtime
-    assistant = YiQi(config.get_snapshot())
     stop_event = threading.Event()
     gateway: Gateway = Gateway(
-        host=runtime_config.host,
-        port=runtime_config.port,
-        agent=assistant,
+        config_snapshot=config.get_snapshot(),
         stop_event=stop_event,
     )
     try:

@@ -11,8 +11,7 @@ from core.configs.prompts.chat import (
 )
 from core.model.chat_model import ChatModel
 from core.schemas.config import UserConfig, YiQiConfig
-from core.schemas.interface import GatewayEventChannel, GatewayEventName
-from core.utils import event_builder, logger
+from core.utils import logger
 
 
 class ChatModule:
@@ -67,20 +66,6 @@ class ChatModule:
                 {"role": "user", "content": user_prompt},
             ]
         )
-        response_content: str = ""
         for chunk in response:
             if chunk.choices and chunk.choices[0].delta.content:
-                delta = chunk.choices[0].delta.content
-                response_content += delta
-                yield event_builder.build(
-                    channel=GatewayEventChannel.CHAT,
-                    event=GatewayEventName.CHAT_DELTA,
-                    data={"delta": delta},
-                )
-        yield event_builder.build(
-            channel=GatewayEventChannel.CHAT,
-            event=GatewayEventName.CHAT_DONE,
-            terminal=True,
-            data={"response_content": response_content},
-        )
-        return response_content
+                yield chunk.choices[0].delta.content

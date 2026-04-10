@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from core.schemas.interface import ChatStage, ChatStageStatus
+from core.schemas.interface import ChatStage
 
 
 class TaskExecutionMode(str, Enum):
@@ -28,12 +28,3 @@ class TaskGroupSpec:
     execution_mode: TaskExecutionMode
     priority: int
     description: str
-
-
-@dataclass(frozen=True)
-class SchedulerStageEvent:
-    group: TaskGroupName
-    stage: ChatStage
-    status: ChatStageStatus
-    ts_ms: int
-    error: str | None = None

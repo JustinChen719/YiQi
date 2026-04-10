@@ -1,12 +1,9 @@
-from typing import Annotated
+from pydantic import BaseModel, ConfigDict, Field
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-
+from core.schemas.common import NonEmptyText
 from core.schemas.memory.actions import Action
 from core.schemas.memory.ontology import EntityType, FactType
 from core.schemas.memory.records import Entity, Fact
-
-NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class MemoryCompactionResult(BaseModel):
