@@ -1,6 +1,7 @@
 # Development artifacts
 .vscode/
 __pycache__/
+.DS_Store
 
 # Local development artifacts
 docker_services/
