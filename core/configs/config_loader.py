@@ -1,5 +1,7 @@
 import json
 import os
+import time
+from copy import deepcopy
 
 from pydantic import ValidationError
 
@@ -64,7 +66,14 @@ class ConfigLoader:
 
             config_file_path = os.path.join(self._workspace_path, "yiqi.json")
             with open(config_file_path, "r", encoding="utf-8") as f:
-                data = json.load(f) or {}
+                raw_data: dict = json.load(f) or {}
+
+            data: dict = self._inject_infra_from_env(data=raw_data)
+            if data != raw_data:
+                data["update_time"] = int(time.time())
+                with open(config_file_path, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2, ensure_ascii=False)
+                logger.info("Workspace config infra synced from env")
 
             loaded_config = Config.model_validate(data)
             clock.set_timezone(loaded_config.runtime.timezone)
@@ -94,6 +103,36 @@ class ConfigLoader:
         if not self._workspace_path:
             raise RuntimeError("Workspace path is not set")
         return self._workspace_path
+
+    def _inject_infra_from_env(self, *, data: dict) -> dict:
+        merged = deepcopy(data)
+        infra = merged.setdefault("infra", {})
+        qdrant = infra.setdefault("qdrant", {})
+        neo4j = infra.setdefault("neo4j", {})
+
+        def as_int(value: object, default: int) -> int:
+            try:
+                return int(value)  # pyright: ignore[reportArgumentType]
+            except (TypeError, ValueError):
+                return default
+
+        def env_str(name: str, default: str) -> str:
+            value = os.getenv(name, "").strip()
+            return value or default
+
+        def env_int(name: str, default: int) -> int:
+            value = os.getenv(name, "").strip()
+            return as_int(value, default) if value else default
+
+        qdrant["host"] = env_str("YIQI_QDRANT_HOST", str(qdrant.get("host", "localhost")))
+        qdrant["port"] = env_int("YIQI_QDRANT_PORT", as_int(qdrant.get("port"), 6333))
+        model_vector_size = as_int(merged.get("models", {}).get("embedding_model", {}).get("embedding_vector_size"), 4096)
+        qdrant["vector_size"] = env_int("YIQI_QDRANT_VECTOR_SIZE", model_vector_size)
+
+        neo4j["uri"] = env_str("YIQI_NEO4J_URI", str(neo4j.get("uri", "bolt://localhost:7687")))
+        neo4j["user"] = env_str("YIQI_NEO4J_USER", str(neo4j.get("user", "neo4j")))
+        neo4j["password"] = env_str("YIQI_NEO4J_PASSWORD", str(neo4j.get("password", "your_neo4j_password")))
+        return merged
 
 
 config: ConfigLoader = ConfigLoader()
