@@ -1,0 +1,77 @@
+services:
+  yiqi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: yiqi:local
+    container_name: yiqi
+    restart: unless-stopped
+    ports:
+      - "17170:17170"
+    environment:
+      YIQI_WORKSPACE_DIR: /app/workspace
+      YIQI_QDRANT_HOST: qdrant
+      YIQI_QDRANT_PORT: 6333
+      YIQI_NEO4J_URI: bolt://neo4j:7687
+      YIQI_NEO4J_USER: neo4j
+      YIQI_NEO4J_PASSWORD: ${YIQI_NEO4J_PASSWORD:-yiqi_719}
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    volumes:
+      - ./workspace:/app/workspace
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:17170/health', timeout=3).read()\"",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  neo4j:
+    image: neo4j:5.26
+    container_name: yiqi-neo4j
+    restart: unless-stopped
+    ports:
+      - "${YIQI_NEO4J_HTTP_PORT:-7474}:7474"
+      - "${YIQI_NEO4J_BOLT_PORT:-7687}:7687"
+    environment:
+      YIQI_NEO4J_PASSWORD: ${YIQI_NEO4J_PASSWORD:-yiqi_719}
+      NEO4J_AUTH: neo4j/${YIQI_NEO4J_PASSWORD:-yiqi_719}
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+      - neo4j_plugins:/plugins
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: yiqi-qdrant
+    restart: unless-stopped
+    ports:
+      - "${YIQI_QDRANT_HTTP_PORT:-6333}:6333"
+      - "${YIQI_QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -lc 'exec 3<>/dev/tcp/127.0.0.1/6333'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  neo4j_plugins:
+  qdrant_data:

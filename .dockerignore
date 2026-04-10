@@ -1,0 +1,14 @@
+.git
+.gitignore
+.vscode
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+web/node_modules/
+web/dist/
+
+workspace/
+docker_services/
+test.ipynb
