@@ -12,6 +12,7 @@ docker_services/
 tests/
 test.ipynb
 todo.md
+AGENTS.md
 web/node_modules/
 web/dist/
 
