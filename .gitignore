@@ -2,18 +2,19 @@
 .vscode/
 __pycache__/
 .DS_Store
+.claude/
+
+# Local environment files
+.env
 
 # Local development artifacts
 docker_services/
 tests/
 test.ipynb
+todo.md
 web/node_modules/
 web/dist/
 
 # Runtime workspace
 workspace/*
 !workspace/yiqi.example.json
-
-# Markdown docs
-*.md
-!README.md

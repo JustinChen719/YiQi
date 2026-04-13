@@ -14,7 +14,7 @@ services:
       YIQI_QDRANT_PORT: 6333
       YIQI_NEO4J_URI: bolt://neo4j:7687
       YIQI_NEO4J_USER: neo4j
-      YIQI_NEO4J_PASSWORD: ${YIQI_NEO4J_PASSWORD:-yiqi_719}
+      YIQI_NEO4J_PASSWORD: ${YIQI_NEO4J_PASSWORD:?Please set YIQI_NEO4J_PASSWORD in .env}
     depends_on:
       neo4j:
         condition: service_healthy
@@ -41,8 +41,8 @@ services:
       - "${YIQI_NEO4J_HTTP_PORT:-7474}:7474"
       - "${YIQI_NEO4J_BOLT_PORT:-7687}:7687"
     environment:
-      YIQI_NEO4J_PASSWORD: ${YIQI_NEO4J_PASSWORD:-yiqi_719}
-      NEO4J_AUTH: neo4j/${YIQI_NEO4J_PASSWORD:-yiqi_719}
+      YIQI_NEO4J_PASSWORD: ${YIQI_NEO4J_PASSWORD:?Please set YIQI_NEO4J_PASSWORD in .env}
+      NEO4J_AUTH: neo4j/${YIQI_NEO4J_PASSWORD:?Please set YIQI_NEO4J_PASSWORD in .env}
     volumes:
       - neo4j_data:/data
       - neo4j_logs:/logs
